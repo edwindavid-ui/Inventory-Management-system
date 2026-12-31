@@ -1,5 +1,5 @@
 from fastapi import FastAPI, HTTPException, Depends, Query
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field, EmailStr, field_validator
 from sqlalchemy.orm import Session
 from database import SessionLocal
 from typing import Literal
@@ -145,7 +145,14 @@ class ProductUpdate(BaseModel):
     supplier_id: int | None = None
 
 class StockAdjustment(BaseModel):
-    quantity_change: int = Field(ne=0, ge=-1000, le=1000)
+    quantity_change: int = Field(ge=-1000, le=1000)
+
+    @field_validator("quantity_change")
+    @classmethod
+    def quantity_change_must_not_be_zero(cls, value: int) -> int:
+        if value == 0:
+            raise ValueError("quantity_change must not be zero")
+        return value
 
 class CategoryCreate(BaseModel):
     name: str = Field(min_length=2, max_length=100)
@@ -636,9 +643,12 @@ def initialize_payment(
     payment: PaymentInitializeRequest,
     db: Session = Depends(get_db)
 ):
+    if not PAYSTACK_SECRET_KEY:
+        raise HTTPException(status_code=503, detail="Paystack payments are not configured")
+
     order = db.query(models.OrderModel).filter(
         models.OrderModel.id == payment.order_id
-    ).first()
+    ).with_for_update().first()
     if order is None:
         raise HTTPException(
             status_code=404,
@@ -653,6 +663,15 @@ def initialize_payment(
         raise HTTPException(
             status_code=400,
             detail="Order is not eligible for payment"
+        )
+    existing_pending = db.query(models.PaymentTransactionModel.id).filter(
+        models.PaymentTransactionModel.order_id == order.id,
+        models.PaymentTransactionModel.status == "pending",
+    ).first()
+    if existing_pending:
+        raise HTTPException(
+            status_code=409,
+            detail="A payment attempt is already pending for this order"
         )
     items = db.query(models.OrderItemModel).filter(
         models.OrderItemModel.order_id == order.id
