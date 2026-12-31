@@ -42,4 +42,30 @@ jobs:
         run: uv sync --dev
 
       - name: Build Worker bundle without deploying
-        run: uv run pywrangler deploy --dry-run
+        run: |
+          set -o pipefail
+          uv run pywrangler deploy --dry-run --outdir dist 2>&1 | tee worker-build.log
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          output = Path("worker-build.log").read_text()
+          match = re.search(r"Total Upload:\\s*([0-9.]+)\\s*KiB", output)
+          if not match:
+              raise SystemExit("Could not verify the generated Worker bundle size")
+          size_kib = float(match.group(1))
+          print(f"Generated Worker bundle: {size_kib:.2f} KiB")
+          if size_kib > 64 * 1024:
+              raise SystemExit("Worker bundle exceeds Cloudflare's 64 MiB uncompressed limit")
+          PY
+
+      - name: Preserve Worker build output for inspection
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloudflare-worker-build
+          path: |
+            dist/
+            worker-build.log
+          if-no-files-found: ignore
+          retention-days: 3
