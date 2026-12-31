@@ -79,6 +79,11 @@ def test_api_requires_auth_and_isolates_business_records():
         assert first_list.status_code == 200
         assert any(row["id"] == product_id for row in first_list.json())
 
+        first_dashboard = client.get("/analytics/dashboard", headers=first_headers)
+        assert first_dashboard.status_code == 200, first_dashboard.text
+        assert first_dashboard.json()["inventory"]["product_count"] == 1
+        assert first_dashboard.json()["inventory"]["inventory_valuation_at_current_sale_prices"] == 100.0
+
         second = client.post("/auth/register", json={
             "business_name": "Second Test Business",
             "business_slug": "second-test-business",
@@ -91,6 +96,10 @@ def test_api_requires_auth_and_isolates_business_records():
         second_list = client.get("/products", headers=second_headers)
         assert second_list.status_code == 200
         assert second_list.json() == []
+
+        second_dashboard = client.get("/analytics/dashboard", headers=second_headers)
+        assert second_dashboard.status_code == 200, second_dashboard.text
+        assert second_dashboard.json()["inventory"]["product_count"] == 0
 
         hidden = client.get(f"/products/{product_id}", headers=second_headers)
         assert hidden.status_code == 404
