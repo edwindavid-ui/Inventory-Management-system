@@ -51,3 +51,51 @@ def test_registration_maps_concurrent_unique_conflict_to_409(monkeypatch):
     assert raised.value.status_code == 409
     assert db.rollback_called is True
     assert len(db.added) == 2
+
+
+class _MemberRaceSession:
+    def __init__(self):
+        self.rollback_called = False
+        self.added = []
+        self.commit_called = False
+
+    def query(self, *args, **kwargs):
+        return _EmptyQuery()
+
+    def add(self, obj):
+        self.added.append(obj)
+        if isinstance(obj, auth_api.models.UserModel):
+            obj.id = 71
+
+    def flush(self):
+        # First flush persists the new user; membership uniqueness is lost
+        # to a concurrent request at commit time.
+        return None
+
+    def commit(self):
+        self.commit_called = True
+        raise IntegrityError("INSERT", {}, Exception("unique membership"))
+
+    def refresh(self, obj):
+        return None
+
+    def rollback(self):
+        self.rollback_called = True
+
+
+def test_member_creation_maps_concurrent_membership_conflict_to_409(monkeypatch):
+    db = _MemberRaceSession()
+    monkeypatch.setattr(auth_api, "_require_member_admin", lambda: (9, 4, "owner"))
+    monkeypatch.setattr(auth_api, "hash_password", lambda password: "test-hash")
+    payload = auth_api.MemberCreateRequest(
+        email="new-member@example.com",
+        role="staff",
+        password="a-long-enough-member-password",
+    )
+
+    with pytest.raises(HTTPException) as raised:
+        auth_api.add_business_member(payload, db=db)
+
+    assert raised.value.status_code == 409
+    assert db.commit_called is True
+    assert db.rollback_called is True
