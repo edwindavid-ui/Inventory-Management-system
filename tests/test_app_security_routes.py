@@ -87,7 +87,10 @@ def test_api_requires_auth_and_isolates_business_records():
 
         owner_members = client.get("/auth/members", headers=first_headers)
         assert owner_members.status_code == 200
-        assert any(row["email"] == "staff1@example.com" for row in owner_members.json())
+        staff_membership = next(
+            row for row in owner_members.json()
+            if row["email"] == "staff1@example.com"
+        )
 
         created = client.post(
             "/categories",
@@ -125,6 +128,17 @@ def test_api_requires_auth_and_isolates_business_records():
         depletion = client.get("/analytics/inventory/depletion-forecast", headers=first_headers)
         assert depletion.status_code == 200
         assert depletion.json()["status"] == "insufficient_data"
+
+        deactivated = client.delete(
+            f"/auth/members/{staff_membership['membership_id']}",
+            headers=first_headers,
+        )
+        assert deactivated.status_code == 200
+        assert client.get("/products", headers=staff_headers).status_code == 401
+        assert client.post(
+            "/auth/refresh",
+            json={"refresh_token": staff_login.json()["refresh_token"]},
+        ).status_code == 401
 
         second = client.post("/auth/register", json={
             "business_name": "Second Test Business",
