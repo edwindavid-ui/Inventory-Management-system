@@ -1,0 +1,46 @@
+# Cloudflare Workers staging runtime
+
+## Architecture
+
+- Worker name: `inventory-management-api` (kept separate from the two Ukaegbu Workers).
+- Application: the existing FastAPI app, entered through `cloudflare_worker.py`.
+- Database: Neon PostgreSQL staging branch through Cloudflare Hyperdrive.
+- Hyperdrive binding: `HYPERDRIVE`, config ID `342919aac3774d91a3810b566e744925`.
+- Database driver: `pg8000` through SQLAlchemy. The Worker-side SQLAlchemy engine uses `NullPool`; Hyperdrive owns upstream connection pooling.
+- Hyperdrive SQL caching is disabled so inventory writes, payment state and tenant-scoped reads are not served stale.
+- The Hyperdrive origin uses the Neon direct (non-pooler) endpoint because Hyperdrive already pools connections.
+
+The Wrangler configuration points only at the Neon staging/rehearsal branch. It does not point at the Neon production/default branch.
+
+## Build and local runtime checks
+
+Python Workers use Python 3.13+ and Pywrangler. The project manifest is `pyproject.toml`; `requirements-docker.txt` remains the dependency manifest for the conventional Docker build.
+
+```bash
+uv sync --dev
+uv run pywrangler deploy --dry-run
+uv run pywrangler dev
+```
+
+The CI build checks the generated Worker bundle against Cloudflare's 64 MiB uncompressed size limit and smoke-tests the `/health` endpoint in the Python Worker runtime.
+
+## Required staging secrets and variables
+
+Set these as Cloudflare Worker secrets before enabling authenticated/payment flows:
+
+- `JWT_SECRET_KEY`: required; at least 32 characters.
+- `LEGACY_TENANT_CLAIM_SECRET`: at least 32 characters if the legacy-claim endpoint is to be used.
+- `PAYSTACK_SECRET_KEY`: Paystack test secret key for payment initialization/provider verification.
+- `PAYSTACK_WEBHOOK_SECRET`: Paystack webhook signing secret.
+- `CORS_ALLOWED_ORIGINS`: comma-separated exact frontend origins; do not use a wildcard with credentialed requests.
+
+The current Wrangler variables set `APP_ENV=staging` and `TRUST_PROXY_HEADERS=true`. Do not put secret values in this file, Git, logs or chat.
+
+## Runtime behavior and boundaries
+
+- `/health` is a lightweight liveness endpoint and does not require a database connection.
+- `/ready` performs a real PostgreSQL `SELECT 1` through Hyperdrive.
+- The Worker does not run Alembic migrations at startup. Apply and verify migrations against Neon staging separately before deployment.
+- Redis is intentionally not bundled into the Cloudflare Worker dependency set. Without a configured Redis service, analytics caching is bypassed and the staging-only in-isolate rate-limit fallback is used. Production mode continues to fail closed if its required Redis rate-limit service is missing. Do not treat the staging fallback as a globally coordinated production quota.
+- Subscription billing remains disabled; customer order payments remain separate from SaaS subscription billing.
+- This Worker configuration does not authorize a production database migration, PR merge or production deployment.
