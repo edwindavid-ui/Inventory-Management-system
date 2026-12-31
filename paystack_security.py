@@ -37,3 +37,14 @@ def verify_paystack_signature(payload: bytes, signature_header: str, secret: str
     signed_payload = str(timestamp).encode("ascii") + b"." + payload
     expected = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha512).hexdigest()
     return any(_HEX_SHA512.fullmatch(sig) is not None and hmac.compare_digest(expected, sig) for sig in signatures)
+
+
+
+def verify_legacy_paystack_signature(payload: bytes, signature_header: str, secret: str | None) -> bool:
+    """Validate the deprecated X-Paystack-Signature during signing-secret rollout."""
+    if not secret or not signature_header or not isinstance(payload, bytes):
+        return False
+    if _HEX_SHA512.fullmatch(signature_header) is None:
+        return False
+    expected = hmac.new(secret.encode("utf-8"), payload, hashlib.sha512).hexdigest()
+    return hmac.compare_digest(expected, signature_header)
