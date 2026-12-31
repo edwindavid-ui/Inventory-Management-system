@@ -2,7 +2,10 @@ from fastapi import FastAPI, HTTPException, Depends, Query
 from pydantic import BaseModel, Field, EmailStr, field_validator
 from sqlalchemy.orm import Session
 from sqlalchemy import text
-from redis import Redis
+try:
+    from redis import Redis
+except ImportError:  # Cloudflare Worker uses native edge controls; Redis remains optional there.
+    Redis = None
 from sqlalchemy.exc import IntegrityError
 from database import SessionLocal
 from typing import Literal
@@ -235,6 +238,8 @@ def readiness_check(db: Session = Depends(get_db)):
         redis_url = os.getenv("REDIS_URL")
         if not redis_url:
             raise HTTPException(status_code=503, detail="Redis is required in production")
+        if Redis is None:
+            raise HTTPException(status_code=503, detail="Redis client is unavailable in this runtime")
         client = Redis.from_url(
             redis_url,
             socket_connect_timeout=1,
