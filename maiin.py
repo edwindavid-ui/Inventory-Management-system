@@ -12,69 +12,13 @@ import hashlib
 import time
 from fastapi import Request
 from decimal import Decimal, ROUND_HALF_UP
+from paystack_security import verify_paystack_signature
 
 
 PAYSTACK_SECRET_KEY = os.getenv("PAYSTACK_SECRET_KEY")
 PAYSTACK_BASE_URL = "https://api.paystack.co"
 PAYSTACK_WEBHOOK_SECRET = os.getenv("PAYSTACK_WEBHOOK_SECRET")
 print("Paystack Secret Key loaded:", bool(PAYSTACK_SECRET_KEY))
-
-def verify_paystack_signature(
-    payload: bytes,
-    signature_header: str
-) -> bool:
-
-    if not PAYSTACK_WEBHOOK_SECRET or not signature_header:
-        return False
-
-    timestamp = None
-    signatures = []
-
-    for part in signature_header.split(","):
-        key, separator, value = part.strip().partition("=")
-
-        if not separator:
-            continue
-
-        if key == "t":
-            if timestamp is not None or not value.isdigit():
-                return False
-
-            timestamp = int(value)
-
-        elif key == "v1":
-            key_id, separator, signature = value.partition(":")
-
-            if separator and key_id and signature:
-                signatures.append(signature)
-
-    if timestamp is None or not signatures:
-        return False
-
-    current_time = int(time.time())
-
-    if abs(current_time - timestamp) > 300:
-        return False
-
-    signed_payload = str(timestamp).encode("utf-8") + b"." + payload
-
-    expected_signature = hmac.new(
-        PAYSTACK_WEBHOOK_SECRET.encode("utf-8"),
-        signed_payload,
-        hashlib.sha512
-    ).hexdigest()
-
-    for signature in signatures:
-        if len(signature) != 128:
-            continue
-
-        if not all(char in "0123456789abcdef" for char in signature):
-            continue
-
-        if hmac.compare_digest(expected_signature, signature):
-            return True
-
-    return False
 
 app = FastAPI()
 def get_db():
