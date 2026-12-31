@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 
 import models
 from database import SessionLocal
+from analytics_cache import get_cached_analytics, set_cached_analytics
+from tenant_context import get_current_tenant_id
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
@@ -42,6 +44,12 @@ def analytics_dashboard(
     low_stock_threshold: int = Query(default=5, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
+    tenant_id = get_current_tenant_id()
+    cache_params = {"low_stock_threshold": low_stock_threshold}
+    cached = get_cached_analytics("dashboard", tenant_id, cache_params)
+    if cached is not None:
+        return cached
+
     today = datetime.now(timezone.utc).date()
     today_start = _utc_day_start(today)
     tomorrow_start = _utc_day_start(today + timedelta(days=1))
@@ -85,7 +93,7 @@ def analytics_dashboard(
         models.PaymentTransactionModel.status == "failed"
     ).scalar() or 0
 
-    return {
+    result = {
         "as_of": datetime.now(timezone.utc).isoformat(),
         "today": {
             "revenue": float(today_transactions[0] or 0),
@@ -110,6 +118,8 @@ def analytics_dashboard(
             "Revenue is based only on successful Paystack order-payment transactions.",
         ],
     }
+    set_cached_analytics("dashboard", tenant_id, cache_params, result, ttl_seconds=20)
+    return result
 
 
 @router.get("/sales")
@@ -118,6 +128,12 @@ def sales_history(
     days: int = Query(default=30, ge=1, le=730),
     db: Session = Depends(get_db),
 ):
+    tenant_id = get_current_tenant_id()
+    cache_params = {"period": period, "days": days}
+    cached = get_cached_analytics("sales", tenant_id, cache_params)
+    if cached is not None:
+        return cached
+
     now = datetime.now(timezone.utc)
     start = _utc_day_start(now.date() - timedelta(days=days - 1))
     transactions = db.query(models.PaymentTransactionModel).filter(
@@ -144,7 +160,7 @@ def sales_history(
             "paid_orders": len(bucket["order_ids"]),
         })
 
-    return {
+    result = {
         "period": period,
         "requested_days": days,
         "from": start.date().isoformat(),
@@ -153,6 +169,8 @@ def sales_history(
         "total_revenue": round(sum(item["revenue"] for item in results), 2),
         "data_points": len(results),
     }
+    set_cached_analytics("sales", tenant_id, cache_params, result, ttl_seconds=60)
+    return result
 
 
 @router.get("/products/performance")
@@ -160,6 +178,12 @@ def product_performance(
     limit: int = Query(default=10, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
+    tenant_id = get_current_tenant_id()
+    cache_params = {"limit": limit}
+    cached = get_cached_analytics("product-performance", tenant_id, cache_params)
+    if cached is not None:
+        return cached
+
     rows = db.query(
         models.OrderItemModel.product_id,
         models.ProductModel.name,
@@ -182,7 +206,7 @@ def product_performance(
         func.sum(models.OrderItemModel.quantity).desc(),
     ).limit(limit).all()
 
-    return {
+    result = {
         "basis": "all-time paid order items",
         "products": [
             {
@@ -194,6 +218,8 @@ def product_performance(
             for row in rows
         ],
     }
+    set_cached_analytics("product-performance", tenant_id, cache_params, result, ttl_seconds=60)
+    return result
 
 
 @router.get("/recommendations")
@@ -201,6 +227,12 @@ def business_recommendations(
     low_stock_threshold: int = Query(default=5, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
+    tenant_id = get_current_tenant_id()
+    cache_params = {"low_stock_threshold": low_stock_threshold}
+    cached = get_cached_analytics("recommendations", tenant_id, cache_params)
+    if cached is not None:
+        return cached
+
     recommendations = []
     low_stock = db.query(models.ProductModel).filter(
         models.ProductModel.quantity <= low_stock_threshold
@@ -239,7 +271,9 @@ def business_recommendations(
             "reason": "No low-stock products or outstanding non-cancelled orders were found in the current tenant data.",
         })
 
-    return {"recommendations": recommendations}
+    result = {"recommendations": recommendations}
+    set_cached_analytics("recommendations", tenant_id, cache_params, result, ttl_seconds=30)
+    return result
 
 
 @router.get("/stock-movements")
