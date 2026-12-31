@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 from auth_security import decode_access_token
 from tenant_context import set_request_identity, reset_request_identity
 from auth_api import router as auth_router
+from rate_limit import enforce_rate_limit
 
 
 PAYSTACK_SECRET_KEY = os.getenv("PAYSTACK_SECRET_KEY")
@@ -36,9 +37,36 @@ async def tenant_authentication_middleware(request: Request, call_next):
         "/auth/register", "/auth/login", "/auth/refresh",
         "/auth/claim-legacy",
     }
-    if request.method == "OPTIONS" or request.url.path in public_paths:
+    path = request.url.path
+    if request.method == "OPTIONS":
         return await call_next(request)
-    if request.url.path.startswith(("/docs/", "/redoc/")):
+    if path.startswith(("/docs/", "/redoc/")):
+        return await call_next(request)
+
+    public_limits = {
+        "/auth/register": (5, 3600),
+        "/auth/login": (10, 60),
+        "/auth/refresh": (30, 60),
+        "/auth/claim-legacy": (5, 3600),
+        "/payments/webhook": (120, 60),
+    }
+    if path in public_limits:
+        limit, window = public_limits[path]
+        client_ip = request.client.host if request.client else "unknown"
+        allowed, retry_after = await enforce_rate_limit(
+            f"rate:public:{path}:{client_ip}",
+            limit=limit,
+            window_seconds=window,
+        )
+        if not allowed:
+            status = 503 if os.getenv("APP_ENV", "development").lower() == "production" and not os.getenv("REDIS_URL") else 429
+            return JSONResponse(
+                status_code=status,
+                content={"detail": "Rate limit service unavailable" if status == 503 else "Too many requests"},
+                headers={"Retry-After": str(retry_after)},
+            )
+
+    if path in public_paths:
         return await call_next(request)
 
     authorization = request.headers.get("Authorization", "")
@@ -111,6 +139,18 @@ async def tenant_authentication_middleware(request: Request, call_next):
         request.state.user_id = user.id
         request.state.role = membership.role
         try:
+            allowed, retry_after = await enforce_rate_limit(
+                f"rate:tenant:{tenant.id}:user:{user.id}",
+                limit=120,
+                window_seconds=60,
+            )
+            if not allowed:
+                status = 503 if os.getenv("APP_ENV", "development").lower() == "production" and not os.getenv("REDIS_URL") else 429
+                return JSONResponse(
+                    status_code=status,
+                    content={"detail": "Rate limit service unavailable" if status == 503 else "Too many requests"},
+                    headers={"Retry-After": str(retry_after)},
+                )
             return await call_next(request)
         finally:
             reset_request_identity(identity_tokens)
