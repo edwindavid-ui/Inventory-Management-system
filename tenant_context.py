@@ -23,6 +23,7 @@ TENANT_MODELS = (
     models.PaymentTransactionModel,
     models.BusinessSubscriptionModel,
     models.BusinessSubscriptionPaymentModel,
+    models.StockMovementModel,
 )
 
 
