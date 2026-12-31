@@ -169,6 +169,28 @@ def get_db():
 @app.get("/")
 def home():
     return {"message": "Inventory Management API is running"}
+
+def record_stock_movement(
+    db: Session,
+    product: models.ProductModel,
+    movement_type: str,
+    quantity_change: int,
+    *,
+    reference_type: str | None = None,
+    reference_id: int | None = None,
+    note: str | None = None,
+) -> None:
+    if quantity_change == 0:
+        return
+    db.add(models.StockMovementModel(
+        product_id=product.id,
+        product_name=product.name,
+        movement_type=movement_type,
+        quantity_change=quantity_change,
+        reference_type=reference_type,
+        reference_id=reference_id,
+        note=note,
+    ))
     
 from pydantic import BaseModel, Field
 
@@ -290,6 +312,13 @@ def add_product(product: Product, db: Session = Depends(get_db)):
     )
 
     db.add(db_product)
+    db.flush()
+    if db_product.quantity > 0:
+        record_stock_movement(
+            db, db_product, "opening_stock", db_product.quantity,
+            reference_type="product", reference_id=db_product.id,
+            note="Initial stock entered when the product was created",
+        )
     db.commit()
     db.refresh(db_product)
 
@@ -321,6 +350,15 @@ def delete_product(product_id: int, db: Session = Depends(get_db)):
         raise HTTPException(
             status_code=404,
             detail="Product not found"
+        )
+
+    existing_stock_movements = db.query(models.StockMovementModel.id).filter(
+        models.StockMovementModel.product_id == product_id
+    ).first()
+    if existing_stock_movements:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot delete a product with stock movement history"
         )
 
     existing_order_items = db.query(models.OrderItemModel).filter(
@@ -515,6 +553,12 @@ def add_order_item(
         )
 
         db.add(new_item)
+        db.flush()
+        record_stock_movement(
+            db, product, "order_reservation", -item.quantity,
+            reference_type="order", reference_id=order_id,
+            note="Stock reserved for an order item",
+        )
         db.commit()
         db.refresh(new_item)
 
@@ -584,6 +628,15 @@ def update_order_item(
             )
 
         order_item.quantity = update.quantity
+        product = db.query(models.ProductModel).filter(
+            models.ProductModel.id == order_item.product_id
+        ).first()
+        if product is not None and difference:
+            record_stock_movement(
+                db, product, "order_item_adjustment", -difference,
+                reference_type="order", reference_id=order_id,
+                note="Stock adjusted after changing order item quantity",
+            )
         db.commit()
         db.refresh(order_item)
         return order_item
@@ -642,6 +695,9 @@ def update_order_status(
                 models.OrderItemModel.order_id == order_id
             ).all()
             for item in items:
+                product = db.query(models.ProductModel).filter(
+                    models.ProductModel.id == item.product_id
+                ).first()
                 db.query(models.ProductModel).filter(
                     models.ProductModel.id == item.product_id
                 ).update(
@@ -651,6 +707,12 @@ def update_order_status(
                     },
                     synchronize_session=False
                 )
+                if product is not None:
+                    record_stock_movement(
+                        db, product, "order_cancellation", item.quantity,
+                        reference_type="order", reference_id=order_id,
+                        note="Reserved stock restored after order cancellation",
+                    )
 
         order.status = new_status
         db.commit()
@@ -1214,6 +1276,11 @@ def adjust_stock(
         )
 
     product.quantity = new_quantity
+    record_stock_movement(
+        db, product, "manual_adjustment", adjustment.quantity_change,
+        reference_type="product", reference_id=product.id,
+        note="Manual stock adjustment",
+    )
 
     db.commit()
     db.refresh(product)
@@ -1271,8 +1338,16 @@ def update_product(
                 detail="Supplier not found"
             )
 
+    previous_quantity = db_product.quantity
     db_product.name = updated_product.name
     db_product.quantity = updated_product.quantity
+    quantity_difference = updated_product.quantity - previous_quantity
+    if quantity_difference:
+        record_stock_movement(
+            db, db_product, "product_edit_adjustment", quantity_difference,
+            reference_type="product", reference_id=db_product.id,
+            note="Stock quantity changed through product editing",
+        )
     db_product.price = updated_product.price
     db_product.category_id = updated_product.category_id
     db_product.supplier_id = updated_product.supplier_id
