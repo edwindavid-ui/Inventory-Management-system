@@ -3,7 +3,6 @@ from datetime import datetime, timezone
 from typing import Literal
 import hmac
 import os
-import re
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, EmailStr, Field
@@ -14,7 +13,6 @@ from auth_security import (
     ACCESS_TOKEN_MINUTES,
     create_access_token,
     create_refresh_token,
-    decode_access_token,
     hash_password,
     hash_refresh_token,
     refresh_token_expiry,
