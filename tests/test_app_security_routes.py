@@ -49,8 +49,12 @@ def test_api_requires_auth_and_isolates_business_records(monkeypatch):
         assert preflight.status_code == 200
         assert preflight.headers["access-control-allow-origin"] == "http://localhost:3000"
 
-        unauthorized = client.get("/products")
+        unauthorized = client.get(
+            "/products",
+            headers={"Origin": "http://localhost:3000"},
+        )
         assert unauthorized.status_code == 401
+        assert unauthorized.headers["access-control-allow-origin"] == "http://localhost:3000"
 
         first = client.post("/auth/register", json={
             "business_name": "First Test Business",
