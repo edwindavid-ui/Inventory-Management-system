@@ -912,6 +912,7 @@ async def paystack_webhook(
     if event_name == "charge.failed":
         if transaction.status == "pending":
             transaction.status = "failed"
+            db.info["analytics_cache_tenant_id"] = transaction.tenant_id
             db.commit()
         return {"message": "Failed payment event recorded"}
 
@@ -983,6 +984,7 @@ async def paystack_webhook(
 
     if order.payment_status == "paid":
         transaction.status = "success"
+        db.info["analytics_cache_tenant_id"] = transaction.tenant_id
         db.commit()
 
         return {"message": "Order payment already recorded"}
@@ -994,6 +996,7 @@ async def paystack_webhook(
     try:
         transaction.status = "success"
         order.payment_status = "paid"
+        db.info["analytics_cache_tenant_id"] = order.tenant_id
 
         db.commit()
 
