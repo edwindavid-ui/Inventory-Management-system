@@ -21,7 +21,7 @@ def test_tenant_context_filters_reads_and_rejects_cross_tenant_inserts():
         db.add_all([first, second])
         db.commit()
 
-        tokens = set_request_identity(
+        token_a = set_request_identity(
             tenant_id=first.id,
             user_id=100,
             role="owner",
@@ -38,11 +38,6 @@ def test_tenant_context_filters_reads_and_rejects_cross_tenant_inserts():
         db.commit()
         reset_request_identity(tokens_b)
 
-        tokens = set_request_identity(
-            tenant_id=first.id,
-            user_id=100,
-            role="owner",
-        )
         visible = db.query(models.ProductModel).all()
         assert [item.name for item in visible] == ["Visible Product"]
         assert db.query(models.ProductModel).filter(
@@ -61,8 +56,8 @@ def test_tenant_context_filters_reads_and_rejects_cross_tenant_inserts():
         except PermissionError:
             db.rollback()
     finally:
-        if tokens is not None:
-            reset_request_identity(tokens)
+        if 'token_a' in locals():
+            reset_request_identity(token_a)
         db.close()
         models.Base.metadata.drop_all(bind=engine)
         engine.dispose()
