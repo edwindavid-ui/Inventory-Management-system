@@ -15,6 +15,8 @@ def test_all_business_tables_have_required_tenant_ownership():
         "orders",
         "order_items",
         "payment_transactions",
+        "business_subscriptions",
+        "business_subscription_payments",
     )
     for table_name in business_tables:
         table = models.Base.metadata.tables[table_name]
@@ -40,3 +42,9 @@ def test_authentication_schema_has_membership_and_refresh_session_boundaries():
         "user_id", "tenant_id", "token_hash", "expires_at", "revoked_at",
         "replaced_by_hash",
     } <= set(refresh_sessions.c.keys())
+
+
+def test_subscription_billing_is_separate_from_order_payment_records():
+    assert "business_subscriptions" in models.Base.metadata.tables
+    assert "business_subscription_payments" in models.Base.metadata.tables
+    assert models.Base.metadata.tables["business_subscription_payments"].c.subscription_id is not None
