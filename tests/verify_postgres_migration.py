@@ -9,6 +9,10 @@ import models
 from tenant_context import set_request_identity, reset_request_identity
 
 
+class _RollbackSavepoint(Exception):
+    pass
+
+
 def main() -> None:
     url = os.environ["DATABASE_URL"]
     engine = create_engine(url, pool_pre_ping=True)
@@ -70,9 +74,16 @@ def main() -> None:
                 {"tenant_id": next_tenant_id},
             ),
         ):
-            with connection.begin_nested() as savepoint:
-                connection.execute(text(statement), params)
-                savepoint.rollback()
+            try:
+                with connection.begin_nested():
+                    connection.execute(text(statement), params)
+                    raise _RollbackSavepoint()
+            except _RollbackSavepoint:
+                pass
+            except IntegrityError as exc:
+                raise AssertionError(
+                    "A tenant-scoped unique value was incorrectly blocked across tenants"
+                ) from exc
 
         # The unique order-line constraint must reject a duplicate product line.
         duplicate_rejected = False
