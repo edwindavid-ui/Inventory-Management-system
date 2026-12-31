@@ -84,6 +84,12 @@ def test_api_requires_auth_and_isolates_business_records():
         assert first_dashboard.json()["inventory"]["product_count"] == 1
         assert first_dashboard.json()["inventory"]["inventory_valuation_at_current_sale_prices"] == 100.0
 
+        first_movements = client.get("/analytics/stock-movements", headers=first_headers)
+        assert first_movements.status_code == 200
+        assert first_movements.json()["count"] == 1
+        assert first_movements.json()["movements"][0]["movement_type"] == "opening_stock"
+        assert first_movements.json()["movements"][0]["quantity_change"] == 4
+
         second = client.post("/auth/register", json={
             "business_name": "Second Test Business",
             "business_slug": "second-test-business",
@@ -100,6 +106,9 @@ def test_api_requires_auth_and_isolates_business_records():
         second_dashboard = client.get("/analytics/dashboard", headers=second_headers)
         assert second_dashboard.status_code == 200, second_dashboard.text
         assert second_dashboard.json()["inventory"]["product_count"] == 0
+        second_movements = client.get("/analytics/stock-movements", headers=second_headers)
+        assert second_movements.status_code == 200
+        assert second_movements.json()["count"] == 0
 
         hidden = client.get(f"/products/{product_id}", headers=second_headers)
         assert hidden.status_code == 404
