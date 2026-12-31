@@ -6,6 +6,10 @@ os.environ.setdefault("JWT_SECRET_KEY", "test-secret-that-is-at-least-32-charact
 
 import maiin
 import httpx
+import hashlib
+import hmac
+import json
+import time
 import models
 from database import engine
 from fastapi.testclient import TestClient
@@ -202,6 +206,34 @@ def test_api_requires_auth_and_isolates_business_records(monkeypatch):
         )
         assert verified.status_code == 200, verified.text
         assert verified.json()["status"] == "success"
+
+        webhook_secret = "whsec_test_webhook_secret"
+        monkeypatch.setattr(maiin, "PAYSTACK_WEBHOOK_SECRET", webhook_secret)
+        webhook_payload = json.dumps({
+            "event": "charge.success",
+            "data": {
+                "reference": payment_reference,
+                "status": "success",
+                "amount": 5000,
+                "currency": "NGN",
+            },
+        }, separators=(",", ":")).encode()
+        webhook_timestamp = str(int(time.time()))
+        webhook_signature = hmac.new(
+            webhook_secret.encode(),
+            webhook_timestamp.encode() + b"." + webhook_payload,
+            hashlib.sha512,
+        ).hexdigest()
+        webhook_header = f"t={webhook_timestamp},v1=whk_test:{webhook_signature}"
+        webhook_response = client.post(
+            "/payments/webhook",
+            content=webhook_payload,
+            headers={
+                "Paystack-Signature": webhook_header,
+                "Content-Type": "application/json",
+            },
+        )
+        assert webhook_response.status_code == 200, webhook_response.text
 
         order_detail = client.get(f"/orders/{order_id}", headers=first_headers)
         assert order_detail.status_code == 200
