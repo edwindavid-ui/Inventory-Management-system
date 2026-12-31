@@ -74,21 +74,30 @@ def configure_hyperdrive(binding):
     password = str(binding.password)
     database = str(binding.database)
 
-    url = URL.create(
-        drivername="postgresql+pg8000",
-        username=username,
-        password=password,
-        host=host,
-        port=port,
-        database=database,
-    )
-    worker_engine = create_engine(
-        url,
-        poolclass=NullPool,
-        pool_pre_ping=False,
-        connect_args={"ssl_context": None},
-    )
-    return _bind_engine(worker_engine, "cloudflare_hyperdrive")
+    global engine, _engine_mode
+    with _engine_lock:
+        if engine is not None:
+            if _engine_mode != "cloudflare_hyperdrive":
+                raise RuntimeError("Database engine was already initialized with a different configuration")
+            return engine
+
+        url = URL.create(
+            drivername="postgresql+pg8000",
+            username=username,
+            password=password,
+            host=host,
+            port=port,
+            database=database,
+        )
+        engine = create_engine(
+            url,
+            poolclass=NullPool,
+            pool_pre_ping=False,
+            connect_args={"ssl_context": None},
+        )
+        _engine_mode = "cloudflare_hyperdrive"
+        SessionLocal.configure(bind=engine)
+        return engine
 
 
 if os.getenv("DATABASE_URL"):
