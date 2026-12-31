@@ -12,7 +12,6 @@ down_revision = None
 branch_labels = None
 depends_on = None
 
-BUSINESS_ID = 1
 
 
 def upgrade() -> None:
@@ -27,12 +26,14 @@ def upgrade() -> None:
     op.create_index("ix_tenants_id", "tenants", ["id"], unique=False)
     op.create_index("ix_tenants_slug", "tenants", ["slug"], unique=True)
 
-    op.execute(
+    connection = op.get_bind()
+    business_id = connection.execute(
         sa.text(
-            "INSERT INTO tenants (id, name, slug, is_active) "
-            "VALUES (:id, :name, :slug, TRUE)"
-        ).bindparams(id=BUSINESS_ID, name="Legacy Business", slug="legacy-business")
-    )
+            "INSERT INTO tenants (name, slug, is_active) "
+            "VALUES (:name, :slug, TRUE) RETURNING id"
+        ),
+        {"name": "Legacy Business", "slug": "legacy-business"},
+    ).scalar_one()
 
     op.create_table(
         "users",
@@ -82,7 +83,7 @@ def upgrade() -> None:
         op.add_column(table, sa.Column("tenant_id", sa.Integer(), nullable=True))
         op.execute(
             sa.text(f"UPDATE {table} SET tenant_id = :tenant_id WHERE tenant_id IS NULL")
-            .bindparams(tenant_id=BUSINESS_ID)
+            .bindparams(tenant_id=business_id)
         )
         op.alter_column(table, "tenant_id", existing_type=sa.Integer(), nullable=False)
         op.create_foreign_key(
@@ -94,6 +95,21 @@ def upgrade() -> None:
             ondelete="RESTRICT",
         )
         op.create_index(f"ix_{table}_tenant_id", table, ["tenant_id"], unique=False)
+
+    # Replace legacy global uniqueness with per-business uniqueness so two
+    # separate businesses can use the same category or customer/supplier email.
+    for table, column, constraint_name in (
+        ("categories", "name", "uq_categories_tenant_name"),
+        ("suppliers", "email", "uq_suppliers_tenant_email"),
+        ("customers", "email", "uq_customers_tenant_email"),
+    ):
+        inspector = sa.inspect(op.get_bind())
+        for constraint in inspector.get_unique_constraints(table):
+            if constraint.get("column_names") == [column]:
+                op.drop_constraint(constraint["name"], table, type_="unique")
+        op.create_unique_constraint(
+            constraint_name, table, ["tenant_id", column]
+        )
 
 
 def downgrade() -> None:
