@@ -26,6 +26,7 @@ This work is being built on `feat/secure-multitenant-saas-upgrade`. The draft pu
 
 ### Payments and order safety
 - Preserved signed Paystack webhook verification and provider-side transaction verification.
+- Added PostgreSQL integration coverage using a restricted non-owner, `NOBYPASSRLS` role: concurrent initialization for one order creates only one pending provider attempt, and concurrent duplicate signed webhooks produce one paid transition. The test also caught and fixed an RLS-context expiry bug by snapshotting response fields before commit.
 - Disabled client-controlled payment-status changes and client-created payment transactions.
 - Added a Paystack configuration guard and prevention of a second pending payment initialization for the same locked order.
 - Order detail responses expose the authoritative `payment_status`.
@@ -67,7 +68,7 @@ Required secrets/configuration:
 ## Remaining release blockers
 
 - Export the existing source database and import its business rows into Neon; the current Neon database contains the migrated schema and `legacy-business` tenant but zero inventory/customer/order/payment rows. Reconcile row counts, sequences, balances, foreign keys, and payment references before switching traffic. CI verifies a representative PostgreSQL 16 legacy fixture and rollback/re-upgrade, but it cannot prove the source database has identical constraints, extensions, or data anomalies.
-- Add broader PostgreSQL integration tests for order/payment initialization races and webhook idempotency. Tenant-aware composite foreign keys are now covered by the Alembic migration, SQLAlchemy metadata tests, and a Neon staging-branch rehearsal that rejected a cross-tenant relationship. CI already tests conditional concurrent stock reservations.
+- PostgreSQL integration tests now cover same-order payment-initialization races and concurrent duplicate-webhook idempotency under a restricted RLS-enforced application role. Tenant-aware composite foreign keys are also covered by the migration, metadata tests, and Neon staging rehearsal; CI tests conditional concurrent stock reservations.
 - Review and test every RBAC action against the final product roles.
 - Added PostgreSQL row-level security (RLS) migration `20261231_0003` for all ten tenant-owned business tables. Policies fail closed without transaction-local tenant context; `FORCE ROW LEVEL SECURITY` also subjects table owners to the policy. SQLAlchemy sets the tenant ID with `set_config(..., true)` at transaction start so pooled connections cannot retain a previous request's tenant. PostgreSQL CI verifies no-context reads return no rows and tenant-context operations work.
 - Keep future sharding tenant-aware (tenant ID as the routing key) and introduce it only after measured single-cluster limits; do not shard prematurely.
