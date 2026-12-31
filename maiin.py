@@ -1080,9 +1080,6 @@ async def paystack_webhook(
 
     # 2. Prefer Paystack's timestamped signing-secret header. During rollout,
     # accept the deprecated X-Paystack-Signature only when the new header is absent.
-    if not PAYSTACK_SECRET_KEY:
-        raise HTTPException(status_code=503, detail="Paystack API verification is not configured")
-
     signature = request.headers.get("Paystack-Signature")
     if signature:
         if not PAYSTACK_WEBHOOK_SECRET:
@@ -1094,6 +1091,11 @@ async def paystack_webhook(
             payload, signature, PAYSTACK_WEBHOOK_SECRET
         )
     else:
+        if not PAYSTACK_SECRET_KEY:
+            raise HTTPException(
+                status_code=503,
+                detail="Paystack legacy webhook verification is not configured",
+            )
         legacy_signature = request.headers.get("x-paystack-signature", "")
         signature_valid = verify_legacy_paystack_signature(
             payload, legacy_signature, PAYSTACK_SECRET_KEY
@@ -1115,11 +1117,15 @@ async def paystack_webhook(
         )
 
     # 4. Process only payment events relevant to an order transaction.
+    if not isinstance(event, dict):
+        raise HTTPException(status_code=400, detail="Invalid webhook event")
     event_name = event.get("event")
     if event_name not in {"charge.success", "charge.failed"}:
         return {"message": "Event received"}
 
     data = event.get("data", {})
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Invalid webhook event data")
     reference = data.get("reference")
 
     if not reference:
@@ -1146,57 +1152,27 @@ async def paystack_webhook(
     if transaction.status == "success":
         return {"message": "Payment already processed"}
 
-    # 7. Verify the transaction directly with Paystack
-    headers = {
-        "Authorization": f"Bearer {PAYSTACK_SECRET_KEY}"
-    }
+    # 7. The signed webhook payload is the payment event source. Validate
+    # its status, reference, amount and currency locally to acknowledge quickly.
+    if data.get("status") != "success":
+        return {"message": "Payment event is not marked successful"}
 
-    try:
-        response = httpx.get(
-            f"{PAYSTACK_BASE_URL}/transaction/verify/{reference}",
-            headers=headers,
-            timeout=30.0
-        )
-        response.raise_for_status()
-        verification = response.json()
-        response.raise_for_status()
-        verification = response.json()
-
-    except httpx.HTTPStatusError as exc:
-        print("Paystack API error:", exc.response.status_code)
-        print("Paystack response:", exc.response.text)
-
-        raise HTTPException(
-            status_code=502,
-            detail="Paystack transaction verification failed"
-        )
-
-    except httpx.RequestError as exc:
-        print("Paystack connection error:", str(exc))
-
-        raise HTTPException(
-            status_code=502,
-            detail="Could not connect to Paystack"
-        )
-    if not verification.get("status"):
-        return {"message": "Transaction verification unsuccessful"}
-
-    verified_data = verification.get("data", {})
-
-    # 8. Validate the verified transaction
     expected_amount = int(
         (Decimal(str(transaction.amount)) * 100).quantize(
-            Decimal("1")
+            Decimal("1"), rounding=ROUND_HALF_UP
         )
     )
+    try:
+        actual_amount = int(data.get("amount", -1))
+    except (TypeError, ValueError):
+        actual_amount = -1
 
     if (
-        verified_data.get("status") != "success"
-        or verified_data.get("reference") != reference
-        or verified_data.get("amount") != expected_amount
-        or verified_data.get("currency") != "NGN"
+        data.get("reference") != reference
+        or actual_amount != expected_amount
+        or data.get("currency") != "NGN"
     ):
-        return {"message": "Transaction details do not match"}
+        return {"message": "Signed payment event details do not match the transaction"}
 
     # 9. Find and lock the associated order
     order = db.query(
