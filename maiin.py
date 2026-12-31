@@ -331,7 +331,7 @@ def add_product(product: Product, db: Session = Depends(get_db)):
 def get_product(product_id: int, db: Session = Depends(get_db)):
     product = db.query(models.ProductModel).filter(
         models.ProductModel.id == product_id
-    ).with_for_update().first()
+    ).first()
 
     if product is None:
         raise HTTPException(
@@ -1269,7 +1269,7 @@ def adjust_stock(
 ):
     product = db.query(models.ProductModel).filter(
         models.ProductModel.id == product_id
-    ).first()
+    ).with_for_update().first()
 
     if product is None:
         raise HTTPException(
@@ -1309,7 +1309,7 @@ def update_product(
 ):
     db_product = db.query(models.ProductModel).filter(
         models.ProductModel.id == product_id
-    ).first()
+    ).with_for_update().first()
 
     if db_product is None:
         raise HTTPException(
