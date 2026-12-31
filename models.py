@@ -105,6 +105,7 @@ class StockMovementModel(Base):
         ForeignKeyConstraint(["tenant_id", "product_id"], ["products.tenant_id", "products.id"], name="fk_stock_movements_tenant_product", ondelete="RESTRICT"),
         CheckConstraint("quantity_change <> 0", name="ck_stock_movement_nonzero"),
         Index("ix_stock_movements_tenant_product_created", "tenant_id", "product_id", "created_at"),
+        Index("ix_stock_movements_tenant_type_reference_created", "tenant_id", "movement_type", "reference_type", "created_at"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
@@ -235,6 +236,8 @@ class PaymentTransactionModel(Base):
         ),
         Index("ix_payment_transactions_tenant_created", "tenant_id", "created_at"),
         Index("ix_payment_transactions_tenant_status", "tenant_id", "status"),
+        Index("ix_payment_transactions_tenant_status_created", "tenant_id", "status", "created_at"),
+        Index("ix_payment_transactions_tenant_order", "tenant_id", "order_id"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
