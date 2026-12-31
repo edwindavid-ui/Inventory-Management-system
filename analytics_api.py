@@ -89,6 +89,10 @@ def analytics_dashboard(
     cancelled_orders = db.query(func.count(models.OrderModel.id)).filter(
         models.OrderModel.status == "cancelled"
     ).scalar() or 0
+    cancelled_paid_orders = db.query(func.count(models.OrderModel.id)).filter(
+        models.OrderModel.status == "cancelled",
+        models.OrderModel.payment_status == "paid",
+    ).scalar() or 0
     failed_payments = db.query(func.count(models.PaymentTransactionModel.id)).filter(
         models.PaymentTransactionModel.status == "failed"
     ).scalar() or 0
@@ -111,6 +115,7 @@ def analytics_dashboard(
             "by_status": orders_by_status,
             "outstanding_payment_orders": int(outstanding_orders),
             "cancelled_orders": int(cancelled_orders),
+            "cancelled_paid_orders_requiring_refund_review": int(cancelled_paid_orders),
             "failed_payment_transactions": int(failed_payments),
         },
         "notes": [
@@ -250,6 +255,18 @@ def business_recommendations(
                 if product.quantity <= 0
                 else f"Stock is at or below the configured threshold of {low_stock_threshold}."
             ),
+        })
+
+    cancelled_paid = db.query(func.count(models.OrderModel.id)).filter(
+        models.OrderModel.status == "cancelled",
+        models.OrderModel.payment_status == "paid",
+    ).scalar() or 0
+    if cancelled_paid:
+        recommendations.append({
+            "type": "refund_review",
+            "priority": "high",
+            "count": int(cancelled_paid),
+            "reason": "These cancelled orders have successful payments and require refund reconciliation.",
         })
 
     outstanding = db.query(func.count(models.OrderModel.id)).filter(
