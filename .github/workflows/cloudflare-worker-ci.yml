@@ -50,7 +50,7 @@ jobs:
           from pathlib import Path
 
           output = Path("worker-build.log").read_text()
-          match = re.search(r"Total Upload:\\s*([0-9.]+)\\s*KiB", output)
+          match = re.search(r"Total Upload:\s*([0-9.]+)\s*KiB", output)
           if not match:
               raise SystemExit("Could not verify the generated Worker bundle size")
           size_kib = float(match.group(1))
