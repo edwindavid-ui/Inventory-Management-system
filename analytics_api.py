@@ -276,6 +276,188 @@ def business_recommendations(
     return result
 
 
+@router.get("/customers/performance")
+def customer_performance(
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    tenant_id = get_current_tenant_id()
+    cache_params = {"limit": limit}
+    cached = get_cached_analytics("customer-performance", tenant_id, cache_params)
+    if cached is not None:
+        return cached
+
+    rows = db.query(
+        models.OrderModel.customer_id,
+        models.OrderModel.customer_name,
+        models.OrderModel.customer_email,
+        func.count(func.distinct(models.OrderModel.id)).label("paid_orders"),
+        func.coalesce(func.sum(models.PaymentTransactionModel.amount), 0).label("total_revenue"),
+    ).join(
+        models.PaymentTransactionModel,
+        models.PaymentTransactionModel.order_id == models.OrderModel.id,
+    ).filter(
+        models.PaymentTransactionModel.status == "success",
+        models.OrderModel.payment_status == "paid",
+    ).group_by(
+        models.OrderModel.customer_id,
+        models.OrderModel.customer_name,
+        models.OrderModel.customer_email,
+    ).order_by(
+        func.sum(models.PaymentTransactionModel.amount).desc(),
+    ).limit(limit).all()
+
+    customers = [
+        {
+            "customer_id": row.customer_id,
+            "customer_name": row.customer_name,
+            "customer_email": row.customer_email,
+            "paid_orders": int(row.paid_orders or 0),
+            "total_revenue": round(float(row.total_revenue or 0), 2),
+            "customer_type": "repeat" if row.paid_orders >= 2 else "one_time",
+        }
+        for row in rows
+    ]
+    result = {
+        "basis": "successful order-payment transactions",
+        "top_customers": customers,
+        "repeat_customers_in_result": sum(1 for item in customers if item["customer_type"] == "repeat"),
+    }
+    set_cached_analytics("customer-performance", tenant_id, cache_params, result, ttl_seconds=120)
+    return result
+
+
+@router.get("/categories/performance")
+def category_performance(
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    tenant_id = get_current_tenant_id()
+    cache_params = {"limit": limit}
+    cached = get_cached_analytics("category-performance", tenant_id, cache_params)
+    if cached is not None:
+        return cached
+
+    rows = db.query(
+        models.CategoryModel.id,
+        models.CategoryModel.name,
+        func.coalesce(func.sum(models.OrderItemModel.quantity), 0).label("units_sold"),
+        func.coalesce(
+            func.sum(models.OrderItemModel.quantity * models.OrderItemModel.unit_price), 0
+        ).label("gross_sales"),
+    ).join(
+        models.ProductModel,
+        models.ProductModel.category_id == models.CategoryModel.id,
+    ).join(
+        models.OrderItemModel,
+        models.OrderItemModel.product_id == models.ProductModel.id,
+    ).join(
+        models.OrderModel,
+        models.OrderModel.id == models.OrderItemModel.order_id,
+    ).filter(
+        models.OrderModel.payment_status == "paid",
+    ).group_by(
+        models.CategoryModel.id,
+        models.CategoryModel.name,
+    ).order_by(
+        func.sum(models.OrderItemModel.quantity).desc(),
+    ).limit(limit).all()
+
+    result = {
+        "basis": "all-time paid order items",
+        "categories": [
+            {
+                "category_id": row.id,
+                "category_name": row.name,
+                "units_sold": int(row.units_sold or 0),
+                "gross_sales": round(float(row.gross_sales or 0), 2),
+            }
+            for row in rows
+        ],
+    }
+    set_cached_analytics("category-performance", tenant_id, cache_params, result, ttl_seconds=120)
+    return result
+
+
+@router.get("/inventory/depletion-forecast")
+def inventory_depletion_forecast(
+    history_days: int = Query(default=30, ge=7, le=365),
+    db: Session = Depends(get_db),
+):
+    tenant_id = get_current_tenant_id()
+    cache_params = {"history_days": history_days}
+    cached = get_cached_analytics("inventory-depletion", tenant_id, cache_params)
+    if cached is not None:
+        return cached
+
+    now = datetime.now(timezone.utc)
+    start = _utc_day_start(now.date() - timedelta(days=history_days - 1))
+    rows = db.query(
+        models.StockMovementModel.product_id,
+        models.StockMovementModel.product_name,
+        func.sum(-models.StockMovementModel.quantity_change).label("units_reserved"),
+    ).join(
+        models.OrderModel,
+        models.OrderModel.id == models.StockMovementModel.reference_id,
+    ).filter(
+        models.StockMovementModel.movement_type == "order_reservation",
+        models.StockMovementModel.reference_type == "order",
+        models.StockMovementModel.quantity_change < 0,
+        models.StockMovementModel.created_at >= start,
+        models.OrderModel.payment_status == "paid",
+        models.OrderModel.status != "cancelled",
+    ).group_by(
+        models.StockMovementModel.product_id,
+        models.StockMovementModel.product_name,
+    ).all()
+
+    forecast_rows = []
+    for row in rows:
+        product = db.query(models.ProductModel).filter(
+            models.ProductModel.id == row.product_id
+        ).first()
+        if product is None:
+            continue
+        units_sold = int(row.units_reserved or 0)
+        average_daily_demand = units_sold / history_days
+        days_remaining = (
+            product.quantity / average_daily_demand
+            if average_daily_demand > 0 else None
+        )
+        depletion_date = (
+            (now.date() + timedelta(days=max(0, int(days_remaining))))
+            .isoformat()
+            if days_remaining is not None else None
+        )
+        forecast_rows.append({
+            "product_id": product.id,
+            "product_name": product.name,
+            "current_stock": product.quantity,
+            "units_sold_in_history": units_sold,
+            "average_daily_demand": round(average_daily_demand, 3),
+            "estimated_days_until_stockout": round(days_remaining, 1) if days_remaining is not None else None,
+            "estimated_stockout_date": depletion_date,
+            "confidence": "low" if units_sold < 7 else "directional",
+        })
+
+    result = {
+        "status": "directional_estimates" if forecast_rows else "insufficient_data",
+        "history_days": history_days,
+        "products": sorted(
+            forecast_rows,
+            key=lambda item: item["estimated_days_until_stockout"]
+            if item["estimated_days_until_stockout"] is not None else float("inf"),
+        ),
+        "limitations": [
+            "Demand uses paid orders with recorded stock reservations; unrecorded historical movements are unavailable before the migration opening balance.",
+            "The estimate assumes recent average demand continues and does not model seasonality or supplier lead times.",
+            "Products without enough paid reservation history are not forecast.",
+        ],
+    }
+    set_cached_analytics("inventory-depletion", tenant_id, cache_params, result, ttl_seconds=120)
+    return result
+
+
 @router.get("/stock-movements")
 def stock_movement_history(
     product_id: int | None = Query(default=None, gt=0),
