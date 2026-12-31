@@ -12,6 +12,7 @@ import httpx
 import uuid
 from fastapi import Request
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.middleware.cors import CORSMiddleware
 from decimal import Decimal, ROUND_HALF_UP
 from paystack_security import verify_paystack_signature, verify_legacy_paystack_signature
 from fastapi.responses import JSONResponse
@@ -28,6 +29,24 @@ PAYSTACK_WEBHOOK_SECRET = os.getenv("PAYSTACK_WEBHOOK_SECRET")
 
 app = FastAPI()
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
+
+_configured_origins = os.getenv("CORS_ALLOWED_ORIGINS", "")
+if _configured_origins.strip():
+    cors_origins = [origin.strip() for origin in _configured_origins.split(",") if origin.strip()]
+elif os.getenv("APP_ENV", "development").lower() != "production":
+    cors_origins = ["http://localhost:3000", "http://localhost:5173"]
+else:
+    cors_origins = []
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Idempotency-Key"],
+    expose_headers=["Retry-After"],
+    max_age=600,
+)
 app.include_router(auth_router)
 app.include_router(analytics_router)
 
