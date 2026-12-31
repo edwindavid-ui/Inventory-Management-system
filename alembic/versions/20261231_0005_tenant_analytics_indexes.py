@@ -23,6 +23,11 @@ def upgrade() -> None:
         ["tenant_id", "order_id"],
     )
     op.create_index(
+        "ix_stock_movements_tenant_created",
+        "stock_movements",
+        ["tenant_id", "created_at"],
+    )
+    op.create_index(
         "ix_stock_movements_tenant_type_reference_created",
         "stock_movements",
         ["tenant_id", "movement_type", "reference_type", "created_at"],
@@ -32,6 +37,10 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_index(
         "ix_stock_movements_tenant_type_reference_created",
+        table_name="stock_movements",
+    )
+    op.drop_index(
+        "ix_stock_movements_tenant_created",
         table_name="stock_movements",
     )
     op.drop_index(
