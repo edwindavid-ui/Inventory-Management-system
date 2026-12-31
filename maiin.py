@@ -267,9 +267,14 @@ class PaymentInitializeRequest(BaseModel):
 
 
 @app.get("/products")
-def get_products(db: Session = Depends(get_db)):
-    products = db.query(models.ProductModel).all()
-    return products
+def get_products(
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    return db.query(models.ProductModel).order_by(
+        models.ProductModel.id.asc()
+    ).offset(skip).limit(limit).all()
 
 @app.post("/products", status_code=201)
 def add_product(product: Product, db: Session = Depends(get_db)):
@@ -377,6 +382,17 @@ def delete_product(product_id: int, db: Session = Depends(get_db)):
 
     return {"message": "Product deleted successfully"}
 
+@app.get("/categories")
+def get_categories(
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    return db.query(models.CategoryModel).order_by(
+        models.CategoryModel.id.asc()
+    ).offset(skip).limit(limit).all()
+
+
 @app.post("/categories")
 def create_category(
     category: CategoryCreate,
@@ -429,6 +445,17 @@ def create_supplier(
     db.refresh(new_supplier)
 
     return new_supplier
+
+@app.get("/customers")
+def get_customers(
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    return db.query(models.CustomerModel).order_by(
+        models.CustomerModel.id.asc()
+    ).offset(skip).limit(limit).all()
+
 
 @app.post("/customers", status_code=201)
 def create_customer(
@@ -1200,8 +1227,14 @@ def get_supplier_products(
     return supplier.products
 
 @app.get("/suppliers")
-def get_suppliers(db: Session = Depends(get_db)):
-    return db.query(models.SupplierModel).all()
+def get_suppliers(
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    return db.query(models.SupplierModel).order_by(
+        models.SupplierModel.id.asc()
+    ).offset(skip).limit(limit).all()
 
 @app.delete("/categories/{category_id}")
 def delete_category(
