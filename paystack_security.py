@@ -8,9 +8,13 @@ _HEX_SHA512 = re.compile(r"^[0-9a-f]{128}$")
 _DIGITS = re.compile(r"^[0-9]+$")
 TOLERANCE_SECONDS = 300
 
-def verify_paystack_signature(payload: bytes, signature_header: str, secret: str | None = None, *, now: int | None = None, tolerance_seconds: int = TOLERANCE_SECONDS) -> bool:
+def verify_paystack_signature(payload: bytes, signature_header: str, secret: str | list[str] | tuple[str, ...] | None = None, *, now: int | None = None, tolerance_seconds: int = TOLERANCE_SECONDS) -> bool:
     """Validate Paystack-Signature against exact raw bytes and a fresh timestamp."""
     if not secret or not signature_header or not isinstance(payload, bytes):
+        return False
+    secrets = [secret] if isinstance(secret, str) else list(secret)
+    secrets = [candidate for candidate in secrets if candidate]
+    if not secrets:
         return False
 
     timestamp = None
@@ -35,8 +39,18 @@ def verify_paystack_signature(payload: bytes, signature_header: str, secret: str
         return False
 
     signed_payload = str(timestamp).encode("ascii") + b"." + payload
-    expected = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha512).hexdigest()
-    return any(_HEX_SHA512.fullmatch(sig) is not None and hmac.compare_digest(expected, sig) for sig in signatures)
+    for candidate in secrets:
+        expected = hmac.new(
+            candidate.encode("utf-8"),
+            signed_payload,
+            hashlib.sha512,
+        ).hexdigest()
+        if any(
+            _HEX_SHA512.fullmatch(sig) is not None and hmac.compare_digest(expected, sig)
+            for sig in signatures
+        ):
+            return True
+    return False
 
 
 
