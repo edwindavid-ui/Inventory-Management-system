@@ -1027,6 +1027,7 @@ def get_order(
         "customer_name": order.customer_name,
         "customer_email": order.customer_email,
         "status": order.status,
+        "payment_status": order.payment_status,
         "items": order_items,
         "total_amount": total_amount
     }
