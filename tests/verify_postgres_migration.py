@@ -167,6 +167,8 @@ def main() -> None:
             "RLS exposed product rows without a tenant context to a restricted role"
         )
         connection.execute(text("RESET ROLE"))
+        connection.execute(text("REVOKE SELECT ON products FROM rls_verification_reader"))
+        connection.execute(text("REVOKE USAGE ON SCHEMA public FROM rls_verification_reader"))
         connection.execute(text("DROP ROLE rls_verification_reader"))
 
     # Exercise the same conditional SQL stock reservation used by the API.
