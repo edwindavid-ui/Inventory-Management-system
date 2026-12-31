@@ -2,7 +2,7 @@ from sqlalchemy import Column, Integer, String, Float, ForeignKey
 from sqlalchemy.orm import relationship
 from database import Base
 from sqlalchemy import Column, Integer, String, Float, Numeric, ForeignKey, DateTime, func, CheckConstraint
-from sqlalchemy import Boolean, UniqueConstraint, Index
+from sqlalchemy import Boolean, UniqueConstraint, Index, true, false
 
 class TenantModel(Base):
     __tablename__ = "tenants"
@@ -10,7 +10,7 @@ class TenantModel(Base):
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(160), nullable=False)
     slug = Column(String(180), unique=True, nullable=False, index=True)
-    is_active = Column(Boolean, nullable=False, default=True)
+    is_active = Column(Boolean, nullable=False, default=True, server_default=true())
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
@@ -21,7 +21,7 @@ class UserModel(Base):
     email = Column(String(255), unique=True, nullable=False, index=True)
     password_hash = Column(String(255), nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
-    is_platform_admin = Column(Boolean, nullable=False, default=False)
+    is_platform_admin = Column(Boolean, nullable=False, default=False, server_default=false())
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
@@ -36,7 +36,7 @@ class MembershipModel(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
-    role = Column(String(20), nullable=False, default="staff")
+    role = Column(String(20), nullable=False, default="staff", server_default="staff")
     is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
@@ -67,8 +67,8 @@ class BusinessSubscriptionModel(Base):
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
     plan_code = Column(String(50), nullable=False)
-    status = Column(String(20), nullable=False, default="inactive")
-    provider = Column(String(20), nullable=False, default="paystack")
+    status = Column(String(20), nullable=False, default="inactive", server_default="inactive")
+    provider = Column(String(20), nullable=False, default="paystack", server_default="paystack")
     provider_customer_code = Column(String(120), nullable=True)
     provider_subscription_code = Column(String(120), nullable=True)
     next_payment_date = Column(DateTime(timezone=True), nullable=True)
@@ -91,8 +91,8 @@ class BusinessSubscriptionPaymentModel(Base):
     subscription_id = Column(Integer, ForeignKey("business_subscriptions.id", ondelete="RESTRICT"), nullable=False)
     reference = Column(String(100), unique=True, nullable=False, index=True)
     amount = Column(Numeric(12, 2), nullable=False)
-    currency = Column(String(3), nullable=False, default="NGN")
-    status = Column(String(20), nullable=False, default="pending")
+    currency = Column(String(3), nullable=False, default="NGN", server_default="NGN")
+    status = Column(String(20), nullable=False, default="pending", server_default="pending")
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     paid_at = Column(DateTime(timezone=True), nullable=True)
 
