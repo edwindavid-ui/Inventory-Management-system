@@ -1,5 +1,4 @@
 import os
-from threading import Lock
 
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
@@ -21,20 +20,18 @@ SessionLocal = sessionmaker(
 
 engine = None
 _engine_mode = None
-_engine_lock = Lock()
 
 
 def _bind_engine(database_engine, mode: str):
     global engine, _engine_mode
-    with _engine_lock:
-        if engine is not None:
-            if _engine_mode != mode:
-                raise RuntimeError("Database engine was already initialized with a different configuration")
-            return engine
-        engine = database_engine
-        _engine_mode = mode
-        SessionLocal.configure(bind=engine)
+    if engine is not None:
+        if _engine_mode != mode:
+            raise RuntimeError("Database engine was already initialized with a different configuration")
         return engine
+    engine = database_engine
+    _engine_mode = mode
+    SessionLocal.configure(bind=engine)
+    return engine
 
 
 def configure_database_url(database_url: str | None = None):
@@ -69,35 +66,36 @@ def configure_hyperdrive(binding):
         raise RuntimeError("The HYPERDRIVE binding is missing")
 
     global engine, _engine_mode
-    with _engine_lock:
-        if engine is not None:
-            if _engine_mode != "cloudflare_hyperdrive":
-                raise RuntimeError("Database engine was already initialized with a different configuration")
-            return engine
-
-        host = str(binding.host)
-        port = int(binding.port)
-        username = str(binding.user)
-        password = str(binding.password)
-        database = str(binding.database)
-
-        url = URL.create(
-            drivername="postgresql+pg8000",
-            username=username,
-            password=password,
-            host=host,
-            port=port,
-            database=database,
-        )
-        engine = create_engine(
-            url,
-            poolclass=NullPool,
-            pool_pre_ping=False,
-            connect_args={"ssl_context": None},
-        )
-        _engine_mode = "cloudflare_hyperdrive"
-        SessionLocal.configure(bind=engine)
+    if engine is not None:
+        if _engine_mode != "cloudflare_hyperdrive":
+            raise RuntimeError("Database engine was already initialized with a different configuration")
         return engine
+
+    # Worker request initialization runs synchronously before yielding to the
+    # ASGI application, so no thread lock is needed in the single-threaded isolate.
+    host = str(binding.host)
+    port = int(binding.port)
+    username = str(binding.user)
+    password = str(binding.password)
+    database = str(binding.database)
+
+    url = URL.create(
+        drivername="postgresql+pg8000",
+        username=username,
+        password=password,
+        host=host,
+        port=port,
+        database=database,
+    )
+    engine = create_engine(
+        url,
+        poolclass=NullPool,
+        pool_pre_ping=False,
+        connect_args={"ssl_context": None},
+    )
+    _engine_mode = "cloudflare_hyperdrive"
+    SessionLocal.configure(bind=engine)
+    return engine
 
 
 if os.getenv("DATABASE_URL"):

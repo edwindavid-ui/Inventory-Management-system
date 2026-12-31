@@ -19,7 +19,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from decimal import Decimal, ROUND_HALF_UP
 from paystack_security import verify_paystack_signature, verify_legacy_paystack_signature
 from fastapi.responses import JSONResponse
-from starlette.concurrency import run_in_threadpool
 from auth_security import decode_access_token
 from tenant_context import set_request_identity, reset_request_identity
 from auth_api import router as auth_router
@@ -141,7 +140,7 @@ async def tenant_authentication_middleware(request: Request, call_next):
 
     # SQLAlchemy is synchronous in this application. Run membership lookups
     # off the event loop, and close their session before entering the endpoint.
-    identity = await run_in_threadpool(_authenticate_request_identity, claims)
+    identity = _authenticate_request_identity(claims)
     if identity.get("error") == "inactive":
         return JSONResponse(
             status_code=401,
