@@ -1,6 +1,7 @@
 """Distributed Redis rate limiting with a development-only local fallback."""
 import asyncio
 import os
+import ipaddress
 import time
 from collections import defaultdict
 
@@ -10,6 +11,18 @@ from redis.exceptions import RedisError
 _redis: Redis | None = None
 _memory_hits: dict[str, list[float]] = defaultdict(list)
 _memory_lock = asyncio.Lock()
+
+
+def get_client_ip(request) -> str:
+    """Trust Cloudflare's client IP header only behind a locked-down trusted proxy."""
+    if os.getenv("TRUST_PROXY_HEADERS", "false").strip().lower() in {"1", "true", "yes"}:
+        candidate = request.headers.get("CF-Connecting-IP")
+        if candidate:
+            try:
+                return str(ipaddress.ip_address(candidate.strip()))
+            except ValueError:
+                pass
+    return request.client.host if request.client else "unknown"
 
 
 def _redis_client() -> Redis | None:
