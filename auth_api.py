@@ -178,6 +178,12 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_auth_db)):
         raise HTTPException(status_code=401, detail="Invalid refresh token")
 
     if session.revoked_at is not None:
+        # Only a token revoked by rotation has a replacement hash. Logout,
+        # expiry, or administrative revocation must not let a replayed token
+        # revoke the user's other active sessions (a trivial denial of service).
+        if session.replaced_by_hash is None:
+            raise HTTPException(status_code=401, detail="Refresh token is revoked")
+
         # A rotated token being presented again indicates possible token theft.
         db.query(models.RefreshTokenSessionModel).filter(
             models.RefreshTokenSessionModel.user_id == session.user_id,
