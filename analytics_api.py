@@ -154,29 +154,54 @@ def sales_history(
 
     now = datetime.now(timezone.utc)
     start = _utc_day_start(now.date() - timedelta(days=days - 1))
-    transactions = db.query(models.PaymentTransactionModel).filter(
-        models.PaymentTransactionModel.status == "success",
-        models.PaymentTransactionModel.created_at >= start,
-        models.PaymentTransactionModel.created_at <= now,
-    ).order_by(models.PaymentTransactionModel.created_at.asc()).all()
+    if db.bind.dialect.name == "postgresql":
+        # Aggregate in PostgreSQL so response size and Python memory stay bounded
+        # by the number of periods, not the number of payment transactions.
+        bucket_start = func.date_trunc(period, models.PaymentTransactionModel.created_at).label("period_start")
+        rows = db.query(
+            bucket_start,
+            func.coalesce(func.sum(models.PaymentTransactionModel.amount), 0).label("revenue"),
+            func.count(models.PaymentTransactionModel.id).label("successful_transactions"),
+            func.count(func.distinct(models.PaymentTransactionModel.order_id)).label("paid_orders"),
+        ).filter(
+            models.PaymentTransactionModel.status == "success",
+            models.PaymentTransactionModel.created_at >= start,
+            models.PaymentTransactionModel.created_at <= now,
+        ).group_by(bucket_start).order_by(bucket_start.asc()).all()
+        results = [
+            {
+                "period_start": row.period_start.date().isoformat(),
+                "revenue": round(float(row.revenue or 0), 2),
+                "successful_transactions": int(row.successful_transactions),
+                "paid_orders": int(row.paid_orders),
+            }
+            for row in rows
+        ]
+    else:
+        # Keep SQLite-compatible behavior for lightweight unit tests.
+        transactions = db.query(models.PaymentTransactionModel).filter(
+            models.PaymentTransactionModel.status == "success",
+            models.PaymentTransactionModel.created_at >= start,
+            models.PaymentTransactionModel.created_at <= now,
+        ).order_by(models.PaymentTransactionModel.created_at.asc()).all()
 
-    buckets = defaultdict(lambda: {"revenue": 0.0, "successful_transactions": 0, "order_ids": set()})
-    for transaction in transactions:
-        key = _period_key(transaction.created_at, period)
-        bucket = buckets[key]
-        bucket["revenue"] += float(transaction.amount)
-        bucket["successful_transactions"] += 1
-        bucket["order_ids"].add(transaction.order_id)
+        buckets = defaultdict(lambda: {"revenue": 0.0, "successful_transactions": 0, "order_ids": set()})
+        for transaction in transactions:
+            key = _period_key(transaction.created_at, period)
+            bucket = buckets[key]
+            bucket["revenue"] += float(transaction.amount)
+            bucket["successful_transactions"] += 1
+            bucket["order_ids"].add(transaction.order_id)
 
-    results = []
-    for key in sorted(buckets):
-        bucket = buckets[key]
-        results.append({
-            "period_start": key,
-            "revenue": round(bucket["revenue"], 2),
-            "successful_transactions": bucket["successful_transactions"],
-            "paid_orders": len(bucket["order_ids"]),
-        })
+        results = []
+        for key in sorted(buckets):
+            bucket = buckets[key]
+            results.append({
+                "period_start": key,
+                "revenue": round(bucket["revenue"], 2),
+                "successful_transactions": bucket["successful_transactions"],
+                "paid_orders": len(bucket["order_ids"]),
+            })
 
     result = {
         "period": period,
