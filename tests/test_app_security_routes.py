@@ -24,6 +24,7 @@ def test_authentication_routes_are_registered():
 def test_webhook_remains_registered_as_public_provider_callback():
     route_paths = set(maiin.app.openapi()["paths"].keys())
     assert "/payments/webhook" in route_paths
+    assert "/payments/reference/{reference}/verify" in route_paths
 
 
 def test_api_requires_auth_and_isolates_business_records():
