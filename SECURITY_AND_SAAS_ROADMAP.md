@@ -31,6 +31,7 @@ This work is being built on `feat/secure-multitenant-saas-upgrade`. The draft pu
 ### Performance and operations foundations
 - Added Docker and CI configuration.
 - Added PostgreSQL connection pre-ping, connection recycling, configurable pool size/overflow/timeout, and connection timeout.
+- Added Redis-backed atomic rate limiting for public authentication/webhook routes and authenticated tenant-user traffic. Development uses a bounded in-process fallback; production fails closed unless Redis is configured.
 - Added tests for password/JWT/refresh primitives, tenant model metadata, tenant ORM filtering, and authenticated cross-business product isolation.
 
 ## Migration and first-owner setup
@@ -51,6 +52,8 @@ Required secrets/configuration:
 - `LEGACY_TENANT_CLAIM_SECRET` (only needed for the one-time legacy claim)
 - `ACCESS_TOKEN_MINUTES` and `REFRESH_TOKEN_DAYS` (optional)
 - `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `DB_POOL_TIMEOUT`, `DB_CONNECT_TIMEOUT` (optional)
+- `REDIS_URL` (required in production for distributed rate limiting)
+- `APP_ENV=production` in production deployments
 
 ## Remaining release blockers
 
@@ -60,7 +63,7 @@ Required secrets/configuration:
 - Add a deliberate tenant-aware composite foreign-key strategy and consider PostgreSQL row-level security as defense in depth.
 - Add subscription billing as a separate domain from customer order payments. It must remain disabled by default with `BUSINESS_BILLING_ENABLED=false`; subscription enforcement/charging is not implemented yet.
 - Add Redis caching with tenant-aware keys and safe invalidation. Never use cache as the source of truth for stock, payment, or subscription state.
-- Add distributed rate limiting, session coordination, background queues/workers (Celery only after selecting a practical hosting option), retry/backoff policies, dead-letter handling, and metrics.
+- Add background queues/workers (Celery only after selecting a practical hosting option), retry/backoff policies, dead-letter handling, and metrics.
 - Build tenant-scoped historical/live analytics and forecasting. Forecasts must disclose coverage and uncertainty and must not invent certainty where history is insufficient.
 - Add deployment health/readiness checks, secret configuration, backups, monitoring, Cloudflare edge/WAF configuration, and load testing.
 
