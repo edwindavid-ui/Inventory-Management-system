@@ -365,3 +365,48 @@ def test_api_requires_auth_and_isolates_business_records(monkeypatch):
         assert hidden.status_code == 404
 
     models.Base.metadata.drop_all(bind=engine)
+
+def test_authentication_database_lookup_runs_in_worker_thread(monkeypatch):
+    import threading
+
+    models.Base.metadata.drop_all(bind=engine)
+    models.Base.metadata.create_all(bind=engine)
+    original_run_in_threadpool = maiin.run_in_threadpool
+    observed = {}
+
+    async def tracked_run_in_threadpool(func, *args, **kwargs):
+        event_loop_thread_id = threading.get_ident()
+
+        def record_worker_thread(*worker_args, **worker_kwargs):
+            observed["event_loop_thread_id"] = event_loop_thread_id
+            observed["database_worker_thread_id"] = threading.get_ident()
+            return func(*worker_args, **worker_kwargs)
+
+        return await original_run_in_threadpool(
+            record_worker_thread, *args, **kwargs
+        )
+
+    monkeypatch.setattr(maiin, "run_in_threadpool", tracked_run_in_threadpool)
+
+    try:
+        with TestClient(maiin.app) as client:
+            registered = client.post("/auth/register", json={
+                "business_name": "Thread Isolation Business",
+                "business_slug": "thread-isolation-business",
+                "email": "thread-owner@example.com",
+                "password": "thread-isolation-secure-password",
+            })
+            assert registered.status_code == 201, registered.text
+
+            response = client.get(
+                "/products",
+                headers={
+                    "Authorization": f"Bearer {registered.json()['access_token']}"
+                },
+            )
+            assert response.status_code == 200, response.text
+
+        assert observed["database_worker_thread_id"] != observed["event_loop_thread_id"]
+    finally:
+        models.Base.metadata.drop_all(bind=engine)
+
