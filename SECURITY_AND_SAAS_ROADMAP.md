@@ -34,6 +34,7 @@ This work is being built on `feat/secure-multitenant-saas-upgrade`. The draft pu
 - Added Docker and CI configuration.
 - Added PostgreSQL connection pre-ping, connection recycling, configurable pool size/overflow/timeout, and connection timeout.
 - Added Redis-backed atomic rate limiting for public authentication/webhook routes and authenticated tenant-user traffic. Development uses a bounded in-process fallback; production fails closed unless Redis is configured.
+- Added short-lived, tenant-versioned Redis caching for derived analytics only. Committed tenant data changes and verified payment webhooks invalidate that tenant's analytics cache; stock and payment truth always comes from PostgreSQL.
 - Added tenant-scoped analytics endpoints for live inventory/order/payment metrics, historical paid revenue, product performance, stock/payment recommendations, stock movement history, and a cautious baseline revenue forecast that reports insufficient data instead of fabricating results.
 - Added a stock movement ledger. Product opening quantities, manual adjustments, product edits, order reservations, and order cancellations are recorded; the migration seeds opening balances for existing products.
 - Added tests for password/JWT/refresh primitives, tenant model metadata, tenant ORM filtering, and authenticated cross-business product isolation.
@@ -67,7 +68,7 @@ Required secrets/configuration:
 - Review and test every RBAC action against the final product roles.
 - Add a deliberate tenant-aware composite foreign-key strategy and consider PostgreSQL row-level security as defense in depth.
 - Implement Paystack subscription checkout, verified subscription webhooks, renewals, cancellations, dunning, and access enforcement behind `BUSINESS_BILLING_ENABLED`. The schema and disabled feature gate exist, but subscription charging/enforcement is not implemented yet.
-- Add Redis caching with tenant-aware keys and safe invalidation. Never use cache as the source of truth for stock, payment, or subscription state.
+- Extend cache coverage carefully to other derived read models only after measuring hit rates and invalidation behavior. Never use cache as the source of truth for stock, payment, or subscription state.
 - Add background queues/workers (Celery only after selecting a practical hosting option), retry/backoff policies, dead-letter handling, and metrics.
 - Extend analytics with true cost-based inventory turnover, customer cohort/pattern analysis, category performance, demand/depletion forecasts, seasonality and growth/risk modelling. The current revenue forecast is a transparent baseline, not a seasonality-aware ML model.
 - Add deployment health/readiness checks, secret configuration, backups, monitoring, Cloudflare edge/WAF configuration, and load testing.
