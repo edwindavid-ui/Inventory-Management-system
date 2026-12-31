@@ -158,6 +158,15 @@ def upgrade() -> None:
         )
         op.create_index(f"ix_{table}_tenant_id", table, ["tenant_id"], unique=False)
 
+    op.create_index("ix_products_tenant_category", "products", ["tenant_id", "category_id"])
+    op.create_index("ix_products_tenant_supplier", "products", ["tenant_id", "supplier_id"])
+    op.create_index("ix_orders_tenant_status", "orders", ["tenant_id", "status"])
+    op.create_index("ix_orders_tenant_payment_status", "orders", ["tenant_id", "payment_status"])
+    op.create_index("ix_order_items_tenant_order", "order_items", ["tenant_id", "order_id"])
+    op.create_index("ix_order_items_tenant_product", "order_items", ["tenant_id", "product_id"])
+    op.create_index("ix_payment_transactions_tenant_created", "payment_transactions", ["tenant_id", "created_at"])
+    op.create_index("ix_payment_transactions_tenant_status", "payment_transactions", ["tenant_id", "status"])
+
     # Replace legacy global uniqueness with per-business uniqueness so two
     # separate businesses can use the same category or customer/supplier email.
     for table, column, constraint_name in (
@@ -236,6 +245,18 @@ def downgrade() -> None:
         ("customers", "uq_customers_tenant_email"),
     ):
         op.drop_constraint(constraint_name, table, type_="unique")
+
+    for index_name, table_name in (
+        ("ix_products_tenant_category", "products"),
+        ("ix_products_tenant_supplier", "products"),
+        ("ix_orders_tenant_status", "orders"),
+        ("ix_orders_tenant_payment_status", "orders"),
+        ("ix_order_items_tenant_order", "order_items"),
+        ("ix_order_items_tenant_product", "order_items"),
+        ("ix_payment_transactions_tenant_created", "payment_transactions"),
+        ("ix_payment_transactions_tenant_status", "payment_transactions"),
+    ):
+        op.drop_index(index_name, table_name=table_name)
 
     for table in (
         "products", "categories", "suppliers", "customers",
