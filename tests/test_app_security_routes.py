@@ -29,7 +29,7 @@ def test_api_requires_auth_and_isolates_business_records():
     models.Base.metadata.create_all(bind=engine)
 
     with TestClient(maiin.app) as client:
-        unauthorized = client.get("/categories")
+        unauthorized = client.get("/products")
         assert unauthorized.status_code == 401
 
         first = client.post("/auth/register", json={
@@ -50,9 +50,17 @@ def test_api_requires_auth_and_isolates_business_records():
         assert created.status_code in (200, 201), created.text
         category_id = created.json()["id"]
 
-        first_list = client.get("/categories", headers=first_headers)
+        product = client.post(
+            "/products",
+            json={"name": "First Tenant Product", "quantity": 4, "price": 25.0, "category_id": category_id},
+            headers=first_headers,
+        )
+        assert product.status_code == 201, product.text
+        product_id = product.json()["id"]
+
+        first_list = client.get("/products", headers=first_headers)
         assert first_list.status_code == 200
-        assert any(row["id"] == category_id for row in first_list.json())
+        assert any(row["id"] == product_id for row in first_list.json())
 
         second = client.post("/auth/register", json={
             "business_name": "Second Test Business",
@@ -63,11 +71,11 @@ def test_api_requires_auth_and_isolates_business_records():
         assert second.status_code == 201, second.text
         second_headers = {"Authorization": f"Bearer {second.json()['access_token']}"}
 
-        second_list = client.get("/categories", headers=second_headers)
+        second_list = client.get("/products", headers=second_headers)
         assert second_list.status_code == 200
         assert second_list.json() == []
 
-        hidden = client.get(f"/categories/{category_id}", headers=second_headers)
+        hidden = client.get(f"/products/{product_id}", headers=second_headers)
         assert hidden.status_code == 404
 
     models.Base.metadata.drop_all(bind=engine)
