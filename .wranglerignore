@@ -18,10 +18,8 @@ Dockerfile
 .dockerignore
 requirements-docker.txt
 README.md
-.venv-workers/lib/
-.venv-workers/lib/**
-.venv-workers/bin/
-.venv-workers/bin/**
+.venv-workers/
+.venv-workers/**
 python_modules/**/tests/
 python_modules/**/tests/**
 python_modules/**/docs/
