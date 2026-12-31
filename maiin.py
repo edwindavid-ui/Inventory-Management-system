@@ -13,6 +13,10 @@ import time
 from fastapi import Request
 from decimal import Decimal, ROUND_HALF_UP
 from paystack_security import verify_paystack_signature
+from fastapi.responses import JSONResponse
+from auth_security import decode_access_token
+from tenant_context import set_request_identity, reset_request_identity
+from auth_api import router as auth_router
 
 
 PAYSTACK_SECRET_KEY = os.getenv("PAYSTACK_SECRET_KEY")
@@ -21,6 +25,97 @@ PAYSTACK_WEBHOOK_SECRET = os.getenv("PAYSTACK_WEBHOOK_SECRET")
 print("Paystack Secret Key loaded:", bool(PAYSTACK_SECRET_KEY))
 
 app = FastAPI()
+app.include_router(auth_router)
+
+
+@app.middleware("http")
+async def tenant_authentication_middleware(request: Request, call_next):
+    public_paths = {
+        "/", "/docs", "/redoc", "/openapi.json",
+        "/payments/webhook",
+        "/auth/register", "/auth/login", "/auth/refresh",
+        "/auth/claim-legacy",
+    }
+    if request.method == "OPTIONS" or request.url.path in public_paths:
+        return await call_next(request)
+    if request.url.path.startswith(("/docs/", "/redoc/")):
+        return await call_next(request)
+
+    authorization = request.headers.get("Authorization", "")
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "A valid bearer access token is required"},
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    try:
+        claims = decode_access_token(token)
+    except (ValueError, RuntimeError):
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Invalid or expired access token"},
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    auth_db = SessionLocal()
+    try:
+        membership = auth_db.query(models.MembershipModel).filter(
+            models.MembershipModel.user_id == claims["sub"],
+            models.MembershipModel.tenant_id == claims["tenant_id"],
+            models.MembershipModel.is_active.is_(True),
+        ).first()
+        user = auth_db.query(models.UserModel).filter(
+            models.UserModel.id == claims["sub"],
+            models.UserModel.is_active.is_(True),
+        ).first()
+        tenant = auth_db.query(models.TenantModel).filter(
+            models.TenantModel.id == claims["tenant_id"],
+            models.TenantModel.is_active.is_(True),
+        ).first()
+
+        if membership is None or user is None or tenant is None:
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Account, membership, or business access is inactive"},
+            )
+        if membership.role != claims["role"]:
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Your role changed; sign in again"},
+            )
+
+        # Conservative role policy: staff can read and create orders/payments;
+        # managers can perform operational writes but cannot delete records.
+        method = request.method.upper()
+        path = request.url.path
+        role = membership.role
+        if role == "staff" and method not in {"GET", "HEAD"}:
+            allowed_staff_write = (
+                (path == "/orders" and method == "POST")
+                or (path.endswith("/items") and path.startswith("/orders/") and method == "POST")
+                or (path == "/payments/initialize" and method == "POST")
+            )
+            if not allowed_staff_write:
+                return JSONResponse(status_code=403, content={"detail": "Insufficient role permissions"})
+        if role == "manager" and method == "DELETE":
+            return JSONResponse(status_code=403, content={"detail": "Managers cannot delete records"})
+
+        identity_tokens = set_request_identity(
+            tenant_id=tenant.id,
+            user_id=user.id,
+            role=membership.role,
+        )
+        request.state.tenant_id = tenant.id
+        request.state.user_id = user.id
+        request.state.role = membership.role
+        try:
+            return await call_next(request)
+        finally:
+            reset_request_identity(identity_tokens)
+    finally:
+        auth_db.close()
 def get_db():
     db = SessionLocal()
     try:
