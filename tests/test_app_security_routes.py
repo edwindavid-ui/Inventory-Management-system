@@ -178,15 +178,22 @@ def test_api_requires_auth_and_isolates_business_records(monkeypatch):
         assert blocked_cancel.status_code == 409
 
         def simulate_paystack_verify(*args, **kwargs):
-            return httpx.Response(200, json={
-                "status": True,
-                "data": {
-                    "reference": payment_reference,
-                    "status": "success",
-                    "amount": 5000,
-                    "currency": "NGN",
+            return httpx.Response(
+                200,
+                request=httpx.Request(
+                    "GET",
+                    f"https://api.paystack.co/transaction/verify/{payment_reference}",
+                ),
+                json={
+                    "status": True,
+                    "data": {
+                        "reference": payment_reference,
+                        "status": "success",
+                        "amount": 5000,
+                        "currency": "NGN",
+                    },
                 },
-            })
+            )
         monkeypatch.setattr(maiin.httpx, "get", simulate_paystack_verify)
 
         verified = client.post(
