@@ -78,6 +78,7 @@ Customer order payments remain separate from business subscription billing.
 - Configure `PAYSTACK_SECRET_KEY` for server-side transaction verification.
 - Prefer the timestamped `Paystack-Signature` header and configure `PAYSTACK_WEBHOOK_SECRET` (`whsec_...`).
 - The deprecated `X-Paystack-Signature` is accepted only when the new header is absent during rollout.
+- Use `POST /payments/reference/{reference}/verify` to reconcile an initialization attempt when the network response is uncertain.
 - Never put Paystack secrets in frontend code or commit them.
 
 Business subscription tables exist separately, but `BUSINESS_BILLING_ENABLED=false` by default and subscription charges are not implemented.
