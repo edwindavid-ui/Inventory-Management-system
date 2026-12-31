@@ -1184,10 +1184,25 @@ async def paystack_webhook(
         return {"message": "Payment reference missing"}
 
     # 5. Find the transaction in our database
+    # Resolve the tenant from the signed, high-entropy provider reference
+    # through a narrowly scoped SECURITY DEFINER function. Once identified,
+    # establish transaction-local RLS context before touching tenant rows.
+    lookup = db.execute(
+        text("SELECT payment_id, tenant_id FROM public.lookup_payment_webhook_reference(:reference)"),
+        {"reference": reference},
+    ).first()
+    if lookup is None:
+        return {"message": "Unknown payment reference"}
+
+    db.execute(
+        text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+        {"tenant_id": str(lookup.tenant_id)},
+    )
     transaction = db.query(
         models.PaymentTransactionModel
     ).filter(
-        models.PaymentTransactionModel.reference == reference
+        models.PaymentTransactionModel.id == lookup.payment_id,
+        models.PaymentTransactionModel.tenant_id == lookup.tenant_id,
     ).with_for_update().first()
 
     if transaction is None:
