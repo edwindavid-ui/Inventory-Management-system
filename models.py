@@ -134,19 +134,21 @@ class ProductModel(Base):
 
 class CategoryModel(Base):
     __tablename__ = "categories"
-
-    id = Column(Integer, primary_key=True, index=True)
-    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
-    name = Column(String, unique=True, nullable=False)
-    products = relationship("ProductModel", back_populates="category")
-
-class SupplierModel(Base):
-    __tablename__ = "suppliers"
+    __table_args__ = (UniqueConstraint("tenant_id", "name", name="uq_categories_tenant_name"),)
 
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
     name = Column(String, nullable=False)
-    email = Column(String, unique=True, nullable=False)
+    products = relationship("ProductModel", back_populates="category")
+
+class SupplierModel(Base):
+    __tablename__ = "suppliers"
+    __table_args__ = (UniqueConstraint("tenant_id", "email", name="uq_suppliers_tenant_email"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    email = Column(String, nullable=False)
     phone = Column(String, nullable=False)
     address = Column(String, nullable=True)
     products = relationship("ProductModel", back_populates="supplier")
@@ -183,6 +185,7 @@ class OrderItemModel(Base):
 
 class CustomerModel(Base):
     __tablename__ = "customers"
+    __table_args__ = (UniqueConstraint("tenant_id", "email", name="uq_customers_tenant_email"),)
 
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
