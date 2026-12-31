@@ -38,15 +38,6 @@ elif os.getenv("APP_ENV", "development").lower() != "production":
 else:
     cors_origins = []
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=cors_origins,
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Idempotency-Key"],
-    expose_headers=["Retry-After"],
-    max_age=600,
-)
 app.include_router(auth_router)
 app.include_router(analytics_router)
 
@@ -178,6 +169,21 @@ async def tenant_authentication_middleware(request: Request, call_next):
             reset_request_identity(identity_tokens)
     finally:
         auth_db.close()
+
+
+# Register CORS after the authentication middleware so CORS headers are present
+# even on 401/403 responses from the authentication layer.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Idempotency-Key"],
+    expose_headers=["Retry-After"],
+    max_age=600,
+)
+
+
 def get_db():
     db = SessionLocal()
     try:
