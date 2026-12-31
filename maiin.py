@@ -27,7 +27,6 @@ from analytics_api import router as analytics_router
 PAYSTACK_SECRET_KEY = os.getenv("PAYSTACK_SECRET_KEY")
 PAYSTACK_BASE_URL = "https://api.paystack.co"
 PAYSTACK_WEBHOOK_SECRET = os.getenv("PAYSTACK_WEBHOOK_SECRET")
-print("Paystack Secret Key loaded:", bool(PAYSTACK_SECRET_KEY))
 
 app = FastAPI()
 app.include_router(auth_router)
