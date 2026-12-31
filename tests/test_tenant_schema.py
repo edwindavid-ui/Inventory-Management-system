@@ -54,3 +54,14 @@ def test_subscription_billing_is_separate_from_order_payment_records():
 def test_stock_movement_records_capture_signed_quantity_changes():
     movement = models.Base.metadata.tables["stock_movements"]
     assert {"tenant_id", "product_id", "product_name", "movement_type", "quantity_change", "created_at"} <= set(movement.c.keys())
+
+
+
+def test_order_items_have_tenant_scoped_duplicate_protection():
+    table = models.Base.metadata.tables["order_items"]
+    unique_names = {
+        constraint.name
+        for constraint in table.constraints
+        if constraint.__class__.__name__ == "UniqueConstraint"
+    }
+    assert "uq_order_items_tenant_order_product" in unique_names
