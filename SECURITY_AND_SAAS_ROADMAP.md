@@ -28,7 +28,7 @@ This work is being built on `feat/secure-multitenant-saas-upgrade`. The draft pu
 - Disabled client-controlled payment-status changes and client-created payment transactions.
 - Added a Paystack configuration guard and prevention of a second pending payment initialization for the same locked order.
 - Order detail responses expose the authoritative `payment_status`.
-- Order-item quantity changes and cancellation stock restoration remain transactional.
+- Order-item quantity changes and cancellation stock restoration remain transactional. Cancellation is blocked while a payment is pending or after payment succeeds; a late verified payment for an already-cancelled legacy order is marked paid and explicitly flagged for refund handling.
 
 ### Performance and operations foundations
 - Added Docker and CI configuration.
