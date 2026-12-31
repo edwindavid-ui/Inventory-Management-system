@@ -1,0 +1,90 @@
+"""Request-scoped tenant isolation for SQLAlchemy ORM operations.
+
+The tenant ID is populated only after the bearer token has been checked against
+an active user, membership, and tenant. Never set it from request data.
+"""
+from contextvars import ContextVar
+from sqlalchemy import event
+from sqlalchemy.orm import Session, with_loader_criteria
+
+import models
+
+_current_tenant_id: ContextVar[int | None] = ContextVar("current_tenant_id", default=None)
+_current_user_id: ContextVar[int | None] = ContextVar("current_user_id", default=None)
+_current_role: ContextVar[str | None] = ContextVar("current_role", default=None)
+
+TENANT_MODELS = (
+    models.ProductModel,
+    models.CategoryModel,
+    models.SupplierModel,
+    models.CustomerModel,
+    models.OrderModel,
+    models.OrderItemModel,
+    models.PaymentTransactionModel,
+)
+
+
+def set_request_identity(*, tenant_id: int, user_id: int, role: str):
+    return (
+        _current_tenant_id.set(tenant_id),
+        _current_user_id.set(user_id),
+        _current_role.set(role),
+    )
+
+
+def reset_request_identity(tokens) -> None:
+    tenant_token, user_token, role_token = tokens
+    _current_tenant_id.reset(tenant_token)
+    _current_user_id.reset(user_token)
+    _current_role.reset(role_token)
+
+
+def get_current_tenant_id() -> int | None:
+    return _current_tenant_id.get()
+
+
+def get_current_user_id() -> int | None:
+    return _current_user_id.get()
+
+
+def get_current_role() -> str | None:
+    return _current_role.get()
+
+
+@event.listens_for(Session, "do_orm_execute")
+def apply_tenant_query_filters(execute_state):
+    tenant_id = _current_tenant_id.get()
+    if tenant_id is None or not execute_state.is_orm_statement:
+        return
+
+    statement = execute_state.statement
+    for model in TENANT_MODELS:
+        statement = statement.options(
+            with_loader_criteria(
+                model,
+                lambda entity: entity.tenant_id == tenant_id,
+                include_aliases=True,
+            )
+        )
+    execute_state.statement = statement
+
+
+@event.listens_for(Session, "before_flush")
+def enforce_tenant_on_flush(session, flush_context, instances):
+    tenant_id = _current_tenant_id.get()
+
+    for instance in session.new:
+        if isinstance(instance, TENANT_MODELS):
+            if tenant_id is None:
+                raise PermissionError("Tenant context is required to create business records")
+            if instance.tenant_id is not None and instance.tenant_id != tenant_id:
+                raise PermissionError("Cannot create a record for another tenant")
+            instance.tenant_id = tenant_id
+
+    if tenant_id is not None:
+        for instance in session.dirty:
+            if isinstance(instance, TENANT_MODELS) and instance.tenant_id != tenant_id:
+                raise PermissionError("Cannot modify a record owned by another tenant")
+        for instance in session.deleted:
+            if isinstance(instance, TENANT_MODELS) and instance.tenant_id != tenant_id:
+                raise PermissionError("Cannot delete a record owned by another tenant")
