@@ -97,6 +97,25 @@ class BusinessSubscriptionPaymentModel(Base):
     paid_at = Column(DateTime(timezone=True), nullable=True)
 
 
+class StockMovementModel(Base):
+    __tablename__ = "stock_movements"
+    __table_args__ = (
+        CheckConstraint("quantity_change <> 0", name="ck_stock_movement_nonzero"),
+        Index("ix_stock_movements_tenant_product_created", "tenant_id", "product_id", "created_at"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
+    product_id = Column(Integer, ForeignKey("products.id", ondelete="RESTRICT"), nullable=False, index=True)
+    product_name = Column(String(100), nullable=False)
+    movement_type = Column(String(40), nullable=False)
+    quantity_change = Column(Integer, nullable=False)
+    reference_type = Column(String(40), nullable=True)
+    reference_id = Column(Integer, nullable=True)
+    note = Column(String(255), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class ProductModel(Base):
     __tablename__ = "products"
 
