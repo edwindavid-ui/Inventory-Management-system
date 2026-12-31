@@ -33,6 +33,21 @@ def upgrade() -> None:
         $function$
         """
     )
+    op.execute(
+        "REVOKE ALL ON FUNCTION public.lookup_payment_webhook_reference(text) FROM PUBLIC"
+    )
+    op.execute(
+        """
+        DO $grant$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'inventory_app') THEN
+                GRANT EXECUTE ON FUNCTION public.lookup_payment_webhook_reference(text)
+                TO inventory_app;
+            END IF;
+        END
+        $grant$
+        """
+    )
 
 
 def downgrade() -> None:
