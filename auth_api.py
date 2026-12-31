@@ -1,5 +1,6 @@
 """Registration, login, refresh-token rotation, and logout endpoints."""
 from datetime import datetime, timezone
+from typing import Literal
 import hmac
 import os
 import re
@@ -20,7 +21,7 @@ from auth_security import (
     verify_password,
 )
 from database import SessionLocal
-from tenant_context import get_current_tenant_id, get_current_user_id
+from tenant_context import get_current_tenant_id, get_current_user_id, get_current_role
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
@@ -52,6 +53,16 @@ class RefreshRequest(BaseModel):
 
 class LogoutRequest(BaseModel):
     refresh_token: str = Field(min_length=32, max_length=256)
+
+
+class MemberCreateRequest(BaseModel):
+    email: EmailStr
+    role: Literal["admin", "manager", "staff"] = "staff"
+    password: str | None = Field(default=None, min_length=12, max_length=128)
+
+
+class MemberRoleUpdateRequest(BaseModel):
+    role: Literal["admin", "manager", "staff"]
 
 
 class LegacyClaimRequest(BaseModel):
@@ -300,3 +311,125 @@ def claim_legacy_business(payload: LegacyClaimRequest, db: Session = Depends(get
     except Exception:
         db.rollback()
         raise
+
+
+def _require_member_admin() -> tuple[int, int, str]:
+    tenant_id = get_current_tenant_id()
+    user_id = get_current_user_id()
+    role = get_current_role()
+    if tenant_id is None or user_id is None:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    if role not in {"owner", "admin"}:
+        raise HTTPException(status_code=403, detail="Only business owners and admins can manage members")
+    return tenant_id, user_id, role
+
+
+@router.get("/members")
+def list_business_members(db: Session = Depends(get_auth_db)):
+    tenant_id, _, _ = _require_member_admin()
+    rows = db.query(models.MembershipModel, models.UserModel.email).join(
+        models.UserModel,
+        models.UserModel.id == models.MembershipModel.user_id,
+    ).filter(
+        models.MembershipModel.tenant_id == tenant_id,
+    ).order_by(models.MembershipModel.created_at.asc()).all()
+    return [
+        {
+            "membership_id": membership.id,
+            "user_id": membership.user_id,
+            "email": email,
+            "role": membership.role,
+            "is_active": membership.is_active,
+            "created_at": membership.created_at.isoformat() if membership.created_at else None,
+        }
+        for membership, email in rows
+    ]
+
+
+@router.post("/members", status_code=201)
+def add_business_member(payload: MemberCreateRequest, db: Session = Depends(get_auth_db)):
+    tenant_id, _, actor_role = _require_member_admin()
+    if actor_role == "admin" and payload.role == "admin":
+        raise HTTPException(status_code=403, detail="Only the business owner can appoint another admin")
+
+    email = str(payload.email).strip().lower()
+    user = db.query(models.UserModel).filter(models.UserModel.email == email).first()
+    if user is None:
+        if not payload.password:
+            raise HTTPException(status_code=400, detail="A password is required when creating a new user")
+        user = models.UserModel(
+            email=email,
+            password_hash=hash_password(payload.password),
+            is_active=True,
+        )
+        db.add(user)
+        db.flush()
+    elif payload.password is not None:
+        raise HTTPException(status_code=409, detail="This email already has an account; omit the password to add its membership")
+
+    existing = db.query(models.MembershipModel.id).filter(
+        models.MembershipModel.user_id == user.id,
+        models.MembershipModel.tenant_id == tenant_id,
+    ).first()
+    if existing:
+        raise HTTPException(status_code=409, detail="This user is already a member of the business")
+
+    membership = models.MembershipModel(
+        user_id=user.id,
+        tenant_id=tenant_id,
+        role=payload.role,
+        is_active=True,
+    )
+    db.add(membership)
+    db.commit()
+    db.refresh(membership)
+    return {
+        "membership_id": membership.id,
+        "user_id": user.id,
+        "email": user.email,
+        "role": membership.role,
+        "is_active": membership.is_active,
+    }
+
+
+@router.patch("/members/{membership_id}")
+def change_business_member_role(
+    membership_id: int,
+    payload: MemberRoleUpdateRequest,
+    db: Session = Depends(get_auth_db),
+):
+    tenant_id, _, actor_role = _require_member_admin()
+    membership = db.query(models.MembershipModel).filter(
+        models.MembershipModel.id == membership_id,
+        models.MembershipModel.tenant_id == tenant_id,
+    ).with_for_update().first()
+    if membership is None:
+        raise HTTPException(status_code=404, detail="Business membership not found")
+    if membership.role == "owner":
+        raise HTTPException(status_code=400, detail="The owner role cannot be changed through this endpoint")
+    if actor_role == "admin" and (membership.role == "admin" or payload.role == "admin"):
+        raise HTTPException(status_code=403, detail="Only the business owner can manage admin roles")
+
+    membership.role = payload.role
+    db.commit()
+    db.refresh(membership)
+    return {"membership_id": membership.id, "role": membership.role}
+
+
+@router.delete("/members/{membership_id}")
+def deactivate_business_member(membership_id: int, db: Session = Depends(get_auth_db)):
+    tenant_id, actor_id, actor_role = _require_member_admin()
+    membership = db.query(models.MembershipModel).filter(
+        models.MembershipModel.id == membership_id,
+        models.MembershipModel.tenant_id == tenant_id,
+    ).with_for_update().first()
+    if membership is None:
+        raise HTTPException(status_code=404, detail="Business membership not found")
+    if membership.role == "owner" or membership.user_id == actor_id:
+        raise HTTPException(status_code=400, detail="The owner cannot deactivate their own membership")
+    if actor_role == "admin" and membership.role == "admin":
+        raise HTTPException(status_code=403, detail="Only the business owner can deactivate an admin")
+
+    membership.is_active = False
+    db.commit()
+    return {"message": "Business membership deactivated"}
