@@ -118,6 +118,10 @@ class StockMovementModel(Base):
 
 class ProductModel(Base):
     __tablename__ = "products"
+    __table_args__ = (
+        Index("ix_products_tenant_category", "tenant_id", "category_id"),
+        Index("ix_products_tenant_supplier", "tenant_id", "supplier_id"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
@@ -155,6 +159,10 @@ class SupplierModel(Base):
 
 class OrderModel(Base):
     __tablename__ = "orders"
+    __table_args__ = (
+        Index("ix_orders_tenant_status", "tenant_id", "status"),
+        Index("ix_orders_tenant_payment_status", "tenant_id", "payment_status"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
@@ -172,6 +180,11 @@ class OrderModel(Base):
 
 class OrderItemModel(Base):
     __tablename__ = "order_items"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "order_id", "product_id", name="uq_order_items_tenant_order_product"),
+        Index("ix_order_items_tenant_order", "tenant_id", "order_id"),
+        Index("ix_order_items_tenant_product", "tenant_id", "product_id"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
@@ -204,6 +217,8 @@ class PaymentTransactionModel(Base):
             "status IN ('pending', 'success', 'failed')",
             name="check_payment_transaction_status"
         ),
+        Index("ix_payment_transactions_tenant_created", "tenant_id", "created_at"),
+        Index("ix_payment_transactions_tenant_status", "tenant_id", "status"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
