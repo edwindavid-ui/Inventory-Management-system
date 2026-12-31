@@ -34,7 +34,7 @@ Set these as Cloudflare Worker secrets before enabling authenticated/payment flo
 - `PAYSTACK_WEBHOOK_SECRET`: Paystack webhook signing secret.
 - `CORS_ALLOWED_ORIGINS`: comma-separated exact frontend origins; do not use a wildcard with credentialed requests.
 
-The current Wrangler variables set `APP_ENV=staging` and `TRUST_PROXY_HEADERS=true`. Do not put secret values in this file, Git, logs or chat.
+The Wrangler variables set `APP_ENV=staging`, `CLOUDFLARE_WORKERS=1` and `TRUST_PROXY_HEADERS=true`. The Worker adapter copies declared Wrangler vars/secrets from the Cloudflare `env` binding into the application's environment before importing FastAPI, because the existing API reads several settings through `os.getenv`. Do not put secret values in this file, Git, logs or chat.
 
 ## Runtime behavior and boundaries
 

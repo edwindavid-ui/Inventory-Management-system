@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 try:
     from redis import Redis
-except ImportError:  # Cloudflare Worker uses native edge controls; Redis remains optional there.
+except ImportError:  # Redis is omitted from the Cloudflare Worker staging bundle.
     Redis = None
 from sqlalchemy.exc import IntegrityError
 from database import SessionLocal

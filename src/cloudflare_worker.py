@@ -1,5 +1,30 @@
 """Cloudflare Python Worker entrypoint for the existing FastAPI application."""
-from workers import asgi
+import os
+
+from workers import asgi, env
+
+# Cloudflare exposes vars and secrets on the Worker env binding, not through
+# os.environ. Mirror only the application settings before importing FastAPI,
+# because maiin.py and auth_security.py read several settings at import time.
+_APPLICATION_ENV_KEYS = (
+    "APP_ENV",
+    "CLOUDFLARE_WORKERS",
+    "TRUST_PROXY_HEADERS",
+    "JWT_SECRET_KEY",
+    "ACCESS_TOKEN_MINUTES",
+    "REFRESH_TOKEN_DAYS",
+    "LEGACY_TENANT_CLAIM_SECRET",
+    "PAYSTACK_SECRET_KEY",
+    "PAYSTACK_WEBHOOK_SECRET",
+    "PAYSTACK_WEBHOOK_SECRET_PREVIOUS",
+    "CORS_ALLOWED_ORIGINS",
+    "BUSINESS_BILLING_ENABLED",
+    "REDIS_URL",
+)
+for _key in _APPLICATION_ENV_KEYS:
+    _value = getattr(env, _key, None)
+    if _value is not None:
+        os.environ[_key] = str(_value)
 
 from database import configure_hyperdrive
 from maiin import app
