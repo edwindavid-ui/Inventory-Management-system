@@ -19,6 +19,8 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: ${{ github.workspace }}/src
     services:
       postgres:
         image: postgres:16
@@ -59,28 +61,35 @@ jobs:
           DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/inventory_test
         run: |
           PGPASSWORD=postgres psql -h localhost -U postgres -d inventory_test -v ON_ERROR_STOP=1 -f tests/fixtures/legacy_schema.sql
-          python create_tables.py
-          PYTHONPATH=. python tests/verify_postgres_migration.py
+          python src/create_tables.py
+          PYTHONPATH=src python tests/verify_postgres_migration.py
           python -m alembic downgrade base
-          python create_tables.py
-          PYTHONPATH=. python tests/verify_postgres_migration.py
+          python src/create_tables.py
+          PYTHONPATH=src python tests/verify_postgres_migration.py
 
       - name: Run automated tests
         run: python -m pytest -q
 
       - name: Verify required backend files
         run: |
-          test -f maiin.py
-          test -f models.py
-          test -f database.py
+          test -f src/maiin.py
+          test -f src/models.py
+          test -f src/database.py
           test -f requirements-docker.txt
-          test -f auth_api.py
-          test -f tenant_context.py
-          test -f analytics_api.py
-          test -f analytics_cache.py
-          test -f rate_limit.py
-          test -f business_billing.py
-          test -f auth_security.py
+          test -f src/auth_api.py
+          test -f src/tenant_context.py
+          test -f src/analytics_api.py
+          test -f src/analytics_cache.py
+          test -f src/rate_limit.py
+          test -f src/business_billing.py
+          test -f src/auth_security.py
+          test -f src/paystack_security.py
+          test -f src/create_tables.py
+          test -f src/cloudflare_worker.py
+          test -f src/paystack_security.py
+          test -f src/text_webhook.py
+          test -f src/__init__.py
+          test -f src/__init__.py
           test -f database/legacy_schema.sql
           test -f tests/fixtures/legacy_schema.sql
           test -f tests/verify_postgres_migration.py
@@ -94,5 +103,5 @@ jobs:
           test -f tests/test_tenant_schema.py
           test -f Dockerfile
           test -f pyproject.toml
-          test -f cloudflare_worker.py
+          test -f pytest.ini
           test -f wrangler.jsonc

@@ -3,7 +3,7 @@
 ## Architecture
 
 - Worker name: `inventory-management-api` (kept separate from the two Ukaegbu Workers).
-- Application: the existing FastAPI app, entered through `cloudflare_worker.py`.
+- Application entrypoint: `src/cloudflare_worker.py`, wrapping the existing FastAPI app in `src/maiin.py`.
 - Database: Neon PostgreSQL staging branch through Cloudflare Hyperdrive.
 - Hyperdrive binding: `HYPERDRIVE`, config ID `342919aac3774d91a3810b566e744925`.
 - Database driver: `pg8000` through SQLAlchemy. The Worker-side SQLAlchemy engine uses `NullPool`; Hyperdrive owns upstream connection pooling.

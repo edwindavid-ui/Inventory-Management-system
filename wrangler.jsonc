@@ -1,12 +1,23 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "inventory-management-api",
-  "main": "cloudflare_worker.py",
+  "main": "src/cloudflare_worker.py",
   "compatibility_date": "2026-12-31",
   "compatibility_flags": ["python_workers"],
   "workers_dev": true,
   "observability": {
     "enabled": true
+  },
+  "python_modules": {
+    "exclude": [
+      "**/*.pyc",
+      "**/__pycache__",
+      "**/tests/**",
+      "**/testing/**",
+      "**/test_*.py",
+      "**/docs/**",
+      "**/examples/**"
+    ]
   },
   "hyperdrive": [
     {
