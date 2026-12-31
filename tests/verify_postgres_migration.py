@@ -1,4 +1,4 @@
-"""Verify the initial tenant migration against the PostgreSQL CI fixture."""
+"""Verify tenant migrations, isolation, and rollback against PostgreSQL CI."""
 import os
 from concurrent.futures import ThreadPoolExecutor
 import sys
@@ -94,6 +94,28 @@ def main() -> None:
                 raise AssertionError(
                     "A tenant-scoped unique value was incorrectly blocked across tenants"
                 ) from exc
+
+        # A product must not reference a category owned by another tenant,
+        # even when the category ID itself is valid.
+        foreign_category_id = connection.execute(
+            text("INSERT INTO categories (name, tenant_id) VALUES ('Foreign Category Probe', :tenant_id) RETURNING id"),
+            {"tenant_id": next_tenant_id},
+        ).scalar_one()
+        cross_tenant_product_rejected = False
+        try:
+            with connection.begin_nested():
+                connection.execute(
+                    text(
+                        "INSERT INTO products (name, quantity, price, category_id, tenant_id) "
+                        "VALUES ('Cross Tenant Probe', 1, 1.00, :category_id, :tenant_id)"
+                    ),
+                    {"category_id": foreign_category_id, "tenant_id": tenant_id},
+                )
+        except IntegrityError:
+            cross_tenant_product_rejected = True
+        assert cross_tenant_product_rejected, (
+            "The database accepted a product-to-category reference across tenants"
+        )
 
         # The unique order-line constraint must reject a duplicate product line.
         duplicate_rejected = False
