@@ -53,10 +53,10 @@ jobs:
         run: |
           PGPASSWORD=postgres psql -h localhost -U postgres -d inventory_test -v ON_ERROR_STOP=1 -f tests/fixtures/legacy_schema.sql
           python create_tables.py
-          python tests/verify_postgres_migration.py
+          PYTHONPATH=. python tests/verify_postgres_migration.py
           python -m alembic downgrade base
           python create_tables.py
-          python tests/verify_postgres_migration.py
+          PYTHONPATH=. python tests/verify_postgres_migration.py
 
       - name: Run automated tests
         run: python -m pytest -q
