@@ -62,6 +62,8 @@ def set_postgres_tenant_context(session, transaction, connection):
     with NULLIF(current_setting(...), '')::bigint, which matches no rows.
     SET LOCAL semantics prevent tenant identity leaking across pooled requests.
     """
+    if connection.dialect.name != "postgresql":
+        return
     tenant_id = _current_tenant_id.get()
     connection.execute(
         text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
