@@ -2,7 +2,7 @@ from sqlalchemy import Column, Integer, String, Float, ForeignKey
 from sqlalchemy.orm import relationship
 from database import Base
 from sqlalchemy import Column, Integer, String, Float, Numeric, ForeignKey, DateTime, func, CheckConstraint
-from sqlalchemy import Boolean, UniqueConstraint, Index, true, false
+from sqlalchemy import Boolean, UniqueConstraint, ForeignKeyConstraint, Index, true, false
 
 class TenantModel(Base):
     __tablename__ = "tenants"
@@ -58,6 +58,7 @@ class RefreshTokenSessionModel(Base):
 class BusinessSubscriptionModel(Base):
     __tablename__ = "business_subscriptions"
     __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_business_subscriptions_tenant_id_id"),
         CheckConstraint(
             "status IN ('inactive', 'trialing', 'active', 'past_due', 'cancelled')",
             name="ck_business_subscription_status",
@@ -79,6 +80,7 @@ class BusinessSubscriptionModel(Base):
 class BusinessSubscriptionPaymentModel(Base):
     __tablename__ = "business_subscription_payments"
     __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "subscription_id"], ["business_subscriptions.tenant_id", "business_subscriptions.id"], name="fk_subscription_payments_tenant_subscription", ondelete="RESTRICT"),
         CheckConstraint(
             "status IN ('pending', 'success', 'failed')",
             name="ck_business_subscription_payment_status",
@@ -88,7 +90,7 @@ class BusinessSubscriptionPaymentModel(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
-    subscription_id = Column(Integer, ForeignKey("business_subscriptions.id", ondelete="RESTRICT"), nullable=False)
+    subscription_id = Column(Integer, nullable=False)
     reference = Column(String(100), unique=True, nullable=False, index=True)
     amount = Column(Numeric(12, 2), nullable=False)
     currency = Column(String(3), nullable=False, default="NGN", server_default="NGN")
@@ -100,13 +102,14 @@ class BusinessSubscriptionPaymentModel(Base):
 class StockMovementModel(Base):
     __tablename__ = "stock_movements"
     __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "product_id"], ["products.tenant_id", "products.id"], name="fk_stock_movements_tenant_product", ondelete="RESTRICT"),
         CheckConstraint("quantity_change <> 0", name="ck_stock_movement_nonzero"),
         Index("ix_stock_movements_tenant_product_created", "tenant_id", "product_id", "created_at"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
-    product_id = Column(Integer, ForeignKey("products.id", ondelete="RESTRICT"), nullable=False, index=True)
+    product_id = Column(Integer, nullable=False, index=True)
     product_name = Column(String, nullable=False)
     movement_type = Column(String(40), nullable=False)
     quantity_change = Column(Integer, nullable=False)
@@ -119,6 +122,9 @@ class StockMovementModel(Base):
 class ProductModel(Base):
     __tablename__ = "products"
     __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_products_tenant_id_id"),
+        ForeignKeyConstraint(["tenant_id", "category_id"], ["categories.tenant_id", "categories.id"], name="fk_products_tenant_category", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["tenant_id", "supplier_id"], ["suppliers.tenant_id", "suppliers.id"], name="fk_products_tenant_supplier", ondelete="RESTRICT"),
         Index("ix_products_tenant_category", "tenant_id", "category_id"),
         Index("ix_products_tenant_supplier", "tenant_id", "supplier_id"),
     )
@@ -128,9 +134,9 @@ class ProductModel(Base):
     name = Column(String, nullable=False)
     quantity = Column(Integer, nullable=False)
     price = Column(Float, nullable=False)
-    category_id = Column(Integer, ForeignKey("categories.id"), nullable=True)
+    category_id = Column(Integer, nullable=True)
     category = relationship("CategoryModel", back_populates="products")
-    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=True)
+    supplier_id = Column(Integer, nullable=True)
     supplier = relationship("SupplierModel", back_populates="products")
 
     order_items = relationship("OrderItemModel", back_populates="product")
@@ -138,7 +144,10 @@ class ProductModel(Base):
 
 class CategoryModel(Base):
     __tablename__ = "categories"
-    __table_args__ = (UniqueConstraint("tenant_id", "name", name="uq_categories_tenant_name"),)
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "name", name="uq_categories_tenant_name"),
+        UniqueConstraint("tenant_id", "id", name="uq_categories_tenant_id_id"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
@@ -147,7 +156,10 @@ class CategoryModel(Base):
 
 class SupplierModel(Base):
     __tablename__ = "suppliers"
-    __table_args__ = (UniqueConstraint("tenant_id", "email", name="uq_suppliers_tenant_email"),)
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "email", name="uq_suppliers_tenant_email"),
+        UniqueConstraint("tenant_id", "id", name="uq_suppliers_tenant_id_id"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
@@ -160,17 +172,15 @@ class SupplierModel(Base):
 class OrderModel(Base):
     __tablename__ = "orders"
     __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_orders_tenant_id_id"),
+        ForeignKeyConstraint(["tenant_id", "customer_id"], ["customers.tenant_id", "customers.id"], name="fk_orders_tenant_customer", ondelete="RESTRICT"),
         Index("ix_orders_tenant_status", "tenant_id", "status"),
         Index("ix_orders_tenant_payment_status", "tenant_id", "payment_status"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
-    customer_id = Column(
-        Integer,
-        ForeignKey("customers.id"),
-        nullable=False
-    )
+    customer_id = Column(Integer, nullable=False)
     customer_name = Column(String, nullable=False)
     customer_email = Column(String, nullable=False)
     status = Column(String, default="pending", nullable=False)
@@ -181,6 +191,8 @@ class OrderModel(Base):
 class OrderItemModel(Base):
     __tablename__ = "order_items"
     __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "order_id"], ["orders.tenant_id", "orders.id"], name="fk_order_items_tenant_order", ondelete="CASCADE"),
+        ForeignKeyConstraint(["tenant_id", "product_id"], ["products.tenant_id", "products.id"], name="fk_order_items_tenant_product", ondelete="RESTRICT"),
         UniqueConstraint("tenant_id", "order_id", "product_id", name="uq_order_items_tenant_order_product"),
         Index("ix_order_items_tenant_order", "tenant_id", "order_id"),
         Index("ix_order_items_tenant_product", "tenant_id", "product_id"),
@@ -188,7 +200,7 @@ class OrderItemModel(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
-    order_id = Column(Integer, ForeignKey("orders.id"), nullable=False)
+    order_id = Column(Integer, nullable=False)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
     quantity = Column(Integer, nullable=False)
     unit_price = Column(Float, nullable=False)
@@ -198,7 +210,10 @@ class OrderItemModel(Base):
 
 class CustomerModel(Base):
     __tablename__ = "customers"
-    __table_args__ = (UniqueConstraint("tenant_id", "email", name="uq_customers_tenant_email"),)
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "email", name="uq_customers_tenant_email"),
+        UniqueConstraint("tenant_id", "id", name="uq_customers_tenant_id_id"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
@@ -213,6 +228,7 @@ class PaymentTransactionModel(Base):
     __tablename__ = "payment_transactions"
 
     __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "order_id"], ["orders.tenant_id", "orders.id"], name="fk_payment_transactions_tenant_order", ondelete="RESTRICT"),
         CheckConstraint(
             "status IN ('pending', 'success', 'failed')",
             name="check_payment_transaction_status"
