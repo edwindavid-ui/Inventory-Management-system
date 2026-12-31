@@ -888,39 +888,6 @@ def initialize_payment(
         "Authorization": f"Bearer {PAYSTACK_SECRET_KEY}",
         "Content-Type": "application/json"
     }
-    try:
-        response = httpx.post(
-            f"{PAYSTACK_BASE_URL}/transaction/initialize",
-            json=payload,
-            headers=headers,
-            timeout=30.0
-        )
-        response.raise_for_status()
-        result = response.json()
-    except httpx.HTTPStatusError as exc:
-        print(
-            "Paystack HTTP error:",
-            exc.response.status_code,
-            exc.response.text
-        )
-
-        raise HTTPException(
-            status_code=502,
-            detail="Paystack returned an HTTP error"
-        )
-
-    except httpx.RequestError as exc:
-        print("Paystack connection error:", repr(exc))
-
-        raise HTTPException(
-            status_code=502,
-            detail="Unable to connect to Paystack"
-        )
-    if not result.get("status"):
-        raise HTTPException(
-            status_code=400,
-            detail="Paystack could not initialize the transaction"
-        )
     transaction = models.PaymentTransactionModel(
         order_id=order.id,
         reference=reference,
@@ -931,6 +898,59 @@ def initialize_payment(
     db.add(transaction)
     db.commit()
     db.refresh(transaction)
+
+    # Persist the reference before calling Paystack. If the network times out
+    # after Paystack accepts the request, the webhook can still find this row.
+    try:
+        response = httpx.post(
+            f"{PAYSTACK_BASE_URL}/transaction/initialize",
+            json=payload,
+            headers=headers,
+            timeout=15.0
+        )
+        response.raise_for_status()
+        result = response.json()
+    except httpx.HTTPStatusError as exc:
+        if 400 <= exc.response.status_code < 500:
+            transaction.status = "failed"
+            db.commit()
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "message": "Paystack returned an HTTP error; use the reference to reconcile the attempt",
+                "reference": reference,
+            },
+        )
+    except httpx.RequestError:
+        # Do not mark this failed: Paystack may have accepted the request before
+        # the connection timed out. Keep it pending for webhook/verify recovery.
+        raise HTTPException(
+            status_code=504,
+            detail={
+                "message": "Paystack response timed out; the attempt remains pending for reconciliation",
+                "reference": reference,
+            },
+        )
+
+    if not result.get("status"):
+        transaction.status = "failed"
+        db.commit()
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "message": "Paystack could not initialize the transaction",
+                "reference": reference,
+            },
+        )
+
+    if not result.get("data", {}).get("authorization_url") or not result.get("data", {}).get("access_code"):
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "message": "Paystack response was incomplete; the attempt remains pending for reconciliation",
+                "reference": reference,
+            },
+        )
     return {
         "message": "Payment initialized successfully",
         "authorization_url": result["data"]["authorization_url"],
