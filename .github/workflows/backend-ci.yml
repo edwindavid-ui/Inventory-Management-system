@@ -92,3 +92,6 @@ jobs:
           test -f docs/FRONTEND_API_CONTRACT.md
           test -f tests/test_tenant_schema.py
           test -f Dockerfile
+          test -f pyproject.toml
+          test -f cloudflare_worker.py
+          test -f wrangler.jsonc
