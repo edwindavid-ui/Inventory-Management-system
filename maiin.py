@@ -805,6 +805,8 @@ async def paystack_webhook(
     payload = await request.body()
 
     # 2. Verify Paystack's signature
+    if not PAYSTACK_WEBHOOK_SECRET or not PAYSTACK_SECRET_KEY:
+        raise HTTPException(status_code=503, detail="Paystack webhook verification is not configured")
     signature = request.headers.get("Paystack-Signature", "")
 
     if not verify_paystack_signature(payload, signature, PAYSTACK_WEBHOOK_SECRET):
@@ -822,8 +824,9 @@ async def paystack_webhook(
             detail="Invalid webhook payload"
         )
 
-    # 4. Ignore events that are not successful payments
-    if event.get("event") != "charge.success":
+    # 4. Process only payment events relevant to an order transaction.
+    event_name = event.get("event")
+    if event_name not in {"charge.success", "charge.failed"}:
         return {"message": "Event received"}
 
     data = event.get("data", {})
@@ -841,6 +844,12 @@ async def paystack_webhook(
 
     if transaction is None:
         return {"message": "Unknown payment reference"}
+
+    if event_name == "charge.failed":
+        if transaction.status == "pending":
+            transaction.status = "failed"
+            db.commit()
+        return {"message": "Failed payment event recorded"}
 
     # 6. Prevent duplicate payment processing
     if transaction.status == "success":
