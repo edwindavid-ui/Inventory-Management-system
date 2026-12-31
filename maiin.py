@@ -1,6 +1,8 @@
 from fastapi import FastAPI, HTTPException, Depends, Query
 from pydantic import BaseModel, Field, EmailStr, field_validator
 from sqlalchemy.orm import Session
+from sqlalchemy import text
+from redis import Redis
 from sqlalchemy.exc import IntegrityError
 from database import SessionLocal
 from typing import Literal
@@ -35,7 +37,7 @@ app.include_router(analytics_router)
 @app.middleware("http")
 async def tenant_authentication_middleware(request: Request, call_next):
     public_paths = {
-        "/", "/docs", "/redoc", "/openapi.json",
+        "/", "/health", "/ready", "/docs", "/redoc", "/openapi.json",
         "/payments/webhook",
         "/auth/register", "/auth/login", "/auth/refresh",
         "/auth/claim-legacy",
@@ -170,6 +172,36 @@ def get_db():
 @app.get("/")
 def home():
     return {"message": "Inventory Management API is running"}
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok"}
+
+
+@app.get("/ready")
+def readiness_check(db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception:
+        raise HTTPException(status_code=503, detail="Database is not ready")
+
+    if os.getenv("APP_ENV", "development").lower() == "production":
+        redis_url = os.getenv("REDIS_URL")
+        if not redis_url:
+            raise HTTPException(status_code=503, detail="Redis is required in production")
+        client = Redis.from_url(
+            redis_url,
+            socket_connect_timeout=1,
+            socket_timeout=1,
+        )
+        try:
+            client.ping()
+        except Exception:
+            raise HTTPException(status_code=503, detail="Redis is not ready")
+        finally:
+            client.close()
+
+    return {"status": "ready"}
 
 def record_stock_movement(
     db: Session,
