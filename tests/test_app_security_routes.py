@@ -224,6 +224,9 @@ def test_api_requires_auth_and_isolates_business_records(monkeypatch):
                 },
             )
         monkeypatch.setattr(maiin.httpx, "get", simulate_paystack_verify)
+        # Ignore rollbacks from earlier requests; only the verification
+        # request is relevant to this assertion.
+        rollback_state["called"] = False
 
         verified = client.post(
             f"/payments/reference/{payment_reference}/verify",
