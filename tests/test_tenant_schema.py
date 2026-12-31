@@ -17,6 +17,7 @@ def test_all_business_tables_have_required_tenant_ownership():
         "payment_transactions",
         "business_subscriptions",
         "business_subscription_payments",
+        "stock_movements",
     )
     for table_name in business_tables:
         table = models.Base.metadata.tables[table_name]
@@ -48,3 +49,8 @@ def test_subscription_billing_is_separate_from_order_payment_records():
     assert "business_subscriptions" in models.Base.metadata.tables
     assert "business_subscription_payments" in models.Base.metadata.tables
     assert models.Base.metadata.tables["business_subscription_payments"].c.subscription_id is not None
+
+
+def test_stock_movement_records_capture_signed_quantity_changes():
+    movement = models.Base.metadata.tables["stock_movements"]
+    assert {"tenant_id", "product_id", "product_name", "movement_type", "quantity_change", "created_at"} <= set(movement.c.keys())
