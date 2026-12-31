@@ -9,9 +9,17 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import models
-from maiin import get_db
+from database import SessionLocal
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
 
 
 def _utc_day_start(day: date) -> datetime:
