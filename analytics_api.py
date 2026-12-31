@@ -1,0 +1,299 @@
+"""Tenant-scoped business analytics and cautious sales forecasting."""
+from collections import defaultdict
+from datetime import date, datetime, time, timedelta, timezone
+from statistics import mean, stdev
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+import models
+from maiin import get_db
+
+router = APIRouter(prefix="/analytics", tags=["analytics"])
+
+
+def _utc_day_start(day: date) -> datetime:
+    return datetime.combine(day, time.min, tzinfo=timezone.utc)
+
+
+def _period_key(value: datetime, period: str) -> str:
+    current = value.date()
+    if period == "day":
+        return current.isoformat()
+    if period == "week":
+        return (current - timedelta(days=current.weekday())).isoformat()
+    if period == "month":
+        return current.replace(day=1).isoformat()
+    return f"{current.year}-01-01"
+
+
+@router.get("/dashboard")
+def analytics_dashboard(
+    low_stock_threshold: int = Query(default=5, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    today = datetime.now(timezone.utc).date()
+    today_start = _utc_day_start(today)
+    tomorrow_start = _utc_day_start(today + timedelta(days=1))
+
+    product_count = db.query(func.count(models.ProductModel.id)).scalar() or 0
+    inventory_value = db.query(
+        func.coalesce(func.sum(models.ProductModel.quantity * models.ProductModel.price), 0)
+    ).scalar() or 0
+    low_stock_count = db.query(func.count(models.ProductModel.id)).filter(
+        models.ProductModel.quantity <= low_stock_threshold,
+        models.ProductModel.quantity > 0,
+    ).scalar() or 0
+    out_of_stock_count = db.query(func.count(models.ProductModel.id)).filter(
+        models.ProductModel.quantity <= 0
+    ).scalar() or 0
+    customer_count = db.query(func.count(models.CustomerModel.id)).scalar() or 0
+
+    status_rows = db.query(
+        models.OrderModel.status,
+        func.count(models.OrderModel.id),
+    ).group_by(models.OrderModel.status).all()
+    orders_by_status = {status: count for status, count in status_rows}
+
+    today_transactions = db.query(
+        func.coalesce(func.sum(models.PaymentTransactionModel.amount), 0),
+        func.count(models.PaymentTransactionModel.id),
+    ).filter(
+        models.PaymentTransactionModel.status == "success",
+        models.PaymentTransactionModel.created_at >= today_start,
+        models.PaymentTransactionModel.created_at < tomorrow_start,
+    ).one()
+
+    outstanding_orders = db.query(func.count(models.OrderModel.id)).filter(
+        models.OrderModel.payment_status != "paid",
+        models.OrderModel.status != "cancelled",
+    ).scalar() or 0
+    cancelled_orders = db.query(func.count(models.OrderModel.id)).filter(
+        models.OrderModel.status == "cancelled"
+    ).scalar() or 0
+    failed_payments = db.query(func.count(models.PaymentTransactionModel.id)).filter(
+        models.PaymentTransactionModel.status == "failed"
+    ).scalar() or 0
+
+    return {
+        "as_of": datetime.now(timezone.utc).isoformat(),
+        "today": {
+            "revenue": float(today_transactions[0] or 0),
+            "successful_payment_transactions": int(today_transactions[1] or 0),
+        },
+        "inventory": {
+            "product_count": int(product_count),
+            "inventory_valuation_at_current_sale_prices": float(inventory_value),
+            "low_stock_count": int(low_stock_count),
+            "out_of_stock_count": int(out_of_stock_count),
+            "low_stock_threshold": low_stock_threshold,
+        },
+        "customers": {"total": int(customer_count)},
+        "orders": {
+            "by_status": orders_by_status,
+            "outstanding_payment_orders": int(outstanding_orders),
+            "cancelled_orders": int(cancelled_orders),
+            "failed_payment_transactions": int(failed_payments),
+        },
+        "notes": [
+            "Inventory valuation uses current product selling prices, not purchase cost.",
+            "Revenue is based only on successful Paystack order-payment transactions.",
+        ],
+    }
+
+
+@router.get("/sales")
+def sales_history(
+    period: Literal["day", "week", "month", "year"] = "day",
+    days: int = Query(default=30, ge=1, le=730),
+    db: Session = Depends(get_db),
+):
+    now = datetime.now(timezone.utc)
+    start = _utc_day_start(now.date() - timedelta(days=days - 1))
+    transactions = db.query(models.PaymentTransactionModel).filter(
+        models.PaymentTransactionModel.status == "success",
+        models.PaymentTransactionModel.created_at >= start,
+        models.PaymentTransactionModel.created_at <= now,
+    ).order_by(models.PaymentTransactionModel.created_at.asc()).all()
+
+    buckets = defaultdict(lambda: {"revenue": 0.0, "successful_transactions": 0, "order_ids": set()})
+    for transaction in transactions:
+        key = _period_key(transaction.created_at, period)
+        bucket = buckets[key]
+        bucket["revenue"] += float(transaction.amount)
+        bucket["successful_transactions"] += 1
+        bucket["order_ids"].add(transaction.order_id)
+
+    results = []
+    for key in sorted(buckets):
+        bucket = buckets[key]
+        results.append({
+            "period_start": key,
+            "revenue": round(bucket["revenue"], 2),
+            "successful_transactions": bucket["successful_transactions"],
+            "paid_orders": len(bucket["order_ids"]),
+        })
+
+    return {
+        "period": period,
+        "requested_days": days,
+        "from": start.date().isoformat(),
+        "to": now.date().isoformat(),
+        "results": results,
+        "total_revenue": round(sum(item["revenue"] for item in results), 2),
+        "data_points": len(results),
+    }
+
+
+@router.get("/products/performance")
+def product_performance(
+    limit: int = Query(default=10, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    rows = db.query(
+        models.OrderItemModel.product_id,
+        models.ProductModel.name,
+        func.coalesce(func.sum(models.OrderItemModel.quantity), 0).label("units_sold"),
+        func.coalesce(
+            func.sum(models.OrderItemModel.quantity * models.OrderItemModel.unit_price), 0
+        ).label("gross_sales"),
+    ).join(
+        models.OrderModel,
+        models.OrderModel.id == models.OrderItemModel.order_id,
+    ).join(
+        models.ProductModel,
+        models.ProductModel.id == models.OrderItemModel.product_id,
+    ).filter(
+        models.OrderModel.payment_status == "paid",
+    ).group_by(
+        models.OrderItemModel.product_id,
+        models.ProductModel.name,
+    ).order_by(
+        func.sum(models.OrderItemModel.quantity).desc(),
+    ).limit(limit).all()
+
+    return {
+        "basis": "all-time paid order items",
+        "products": [
+            {
+                "product_id": row.product_id,
+                "product_name": row.name,
+                "units_sold": int(row.units_sold or 0),
+                "gross_sales": round(float(row.gross_sales or 0), 2),
+            }
+            for row in rows
+        ],
+    }
+
+
+@router.get("/recommendations")
+def business_recommendations(
+    low_stock_threshold: int = Query(default=5, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    recommendations = []
+    low_stock = db.query(models.ProductModel).filter(
+        models.ProductModel.quantity <= low_stock_threshold
+    ).order_by(models.ProductModel.quantity.asc()).limit(20).all()
+
+    for product in low_stock:
+        recommendations.append({
+            "type": "restock",
+            "priority": "high" if product.quantity <= 0 else "medium",
+            "product_id": product.id,
+            "product_name": product.name,
+            "current_quantity": product.quantity,
+            "reason": (
+                "No stock is currently available."
+                if product.quantity <= 0
+                else f"Stock is at or below the configured threshold of {low_stock_threshold}."
+            ),
+        })
+
+    outstanding = db.query(func.count(models.OrderModel.id)).filter(
+        models.OrderModel.payment_status != "paid",
+        models.OrderModel.status != "cancelled",
+    ).scalar() or 0
+    if outstanding:
+        recommendations.append({
+            "type": "payment_follow_up",
+            "priority": "medium",
+            "count": int(outstanding),
+            "reason": "These non-cancelled orders are not marked as paid; confirm payment status before fulfilment.",
+        })
+
+    if not recommendations:
+        recommendations.append({
+            "type": "maintain",
+            "priority": "low",
+            "reason": "No low-stock products or outstanding non-cancelled orders were found in the current tenant data.",
+        })
+
+    return {"recommendations": recommendations}
+
+
+@router.get("/forecast")
+def sales_forecast(
+    horizon_days: int = Query(default=7, ge=1, le=30),
+    history_days: int = Query(default=30, ge=14, le=365),
+    db: Session = Depends(get_db),
+):
+    today = datetime.now(timezone.utc).date()
+    start_date = today - timedelta(days=history_days - 1)
+    transactions = db.query(models.PaymentTransactionModel).filter(
+        models.PaymentTransactionModel.status == "success",
+        models.PaymentTransactionModel.created_at >= _utc_day_start(start_date),
+    ).all()
+
+    revenue_by_day = defaultdict(float)
+    for transaction in transactions:
+        created_at = transaction.created_at
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        revenue_by_day[created_at.date()] += float(transaction.amount)
+
+    daily_values = [
+        revenue_by_day.get(start_date + timedelta(days=offset), 0.0)
+        for offset in range(history_days)
+    ]
+    active_days = sum(1 for value in daily_values if value > 0)
+    if active_days < 7:
+        return {
+            "status": "insufficient_data",
+            "horizon_days": horizon_days,
+            "history_days": history_days,
+            "active_sales_days": active_days,
+            "forecast": None,
+            "explanation": "At least seven days with successful paid sales are required for a directional revenue estimate.",
+        }
+
+    daily_average = mean(daily_values)
+    daily_deviation = stdev(daily_values) if len(daily_values) > 1 else 0.0
+    margin = 1.96 * daily_deviation
+    forecast = []
+    for offset in range(1, horizon_days + 1):
+        forecast_date = today + timedelta(days=offset)
+        forecast.append({
+            "date": forecast_date.isoformat(),
+            "expected_revenue": round(daily_average, 2),
+            "lower_estimate": round(max(0.0, daily_average - margin), 2),
+            "upper_estimate": round(daily_average + margin, 2),
+        })
+
+    confidence = "low" if active_days < 14 else "moderate"
+    return {
+        "status": "directional_estimate",
+        "method": "historical daily mean with a wide variability band",
+        "confidence": confidence,
+        "history_days": history_days,
+        "active_sales_days": active_days,
+        "horizon_days": horizon_days,
+        "forecast": forecast,
+        "limitations": [
+            "This is a simple baseline, not a seasonality-aware machine-learning model.",
+            "It does not account for promotions, holidays, stockouts, price changes, or business growth.",
+            "The estimate is only as reliable as the available successful-payment history.",
+        ],
+    }
