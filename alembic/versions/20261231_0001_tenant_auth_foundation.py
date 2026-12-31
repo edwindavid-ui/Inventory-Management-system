@@ -266,6 +266,11 @@ def downgrade() -> None:
         op.drop_constraint(f"fk_{table}_tenant_id_tenants", table, type_="foreignkey")
         op.drop_column(table, "tenant_id")
 
+    # Restore the pre-SaaS global uniqueness rules on downgrade.
+    op.create_unique_constraint("uq_categories_name_legacy", "categories", ["name"])
+    op.create_unique_constraint("uq_suppliers_email_legacy", "suppliers", ["email"])
+    op.create_unique_constraint("uq_customers_email_legacy", "customers", ["email"])
+
     op.drop_index("ix_refresh_sessions_user_tenant", table_name="refresh_token_sessions")
     op.drop_index("ix_refresh_token_sessions_token_hash", table_name="refresh_token_sessions")
     op.drop_index("ix_refresh_token_sessions_id", table_name="refresh_token_sessions")
