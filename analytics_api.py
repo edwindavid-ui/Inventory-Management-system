@@ -242,6 +242,39 @@ def business_recommendations(
     return {"recommendations": recommendations}
 
 
+@router.get("/stock-movements")
+def stock_movement_history(
+    product_id: int | None = Query(default=None, gt=0),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    query = db.query(models.StockMovementModel)
+    if product_id is not None:
+        query = query.filter(models.StockMovementModel.product_id == product_id)
+    movements = query.order_by(
+        models.StockMovementModel.created_at.desc(),
+        models.StockMovementModel.id.desc(),
+    ).limit(limit).all()
+
+    return {
+        "count": len(movements),
+        "movements": [
+            {
+                "id": item.id,
+                "product_id": item.product_id,
+                "product_name": item.product_name,
+                "movement_type": item.movement_type,
+                "quantity_change": item.quantity_change,
+                "reference_type": item.reference_type,
+                "reference_id": item.reference_id,
+                "note": item.note,
+                "created_at": item.created_at.isoformat() if item.created_at else None,
+            }
+            for item in movements
+        ],
+    }
+
+
 @router.get("/forecast")
 def sales_forecast(
     horizon_days: int = Query(default=7, ge=1, le=30),
