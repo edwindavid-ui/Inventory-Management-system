@@ -121,13 +121,13 @@ All routes in this section require a bearer access token and are tenant-scoped.
 
 Product create/update fields: `name` (2–100 chars), `quantity` (>=0), `price` (>0), `category_id`, optional `supplier_id`. Customer fields: `full_name`, `email`, optional `phone` and `address`. Supplier create fields: `name`, `email`, `phone`, optional `address`. Order creation takes `customer_id`. Order item quantities must be 1–1000.
 
-List endpoints do not all share one pagination envelope: product and order list handlers currently return arrays. Keep `skip` and `limit` values bounded and do not assume a `total` field exists.
+Several collection endpoints use bounded offset pagination. The verified query defaults are: products, categories, suppliers and customers use `skip=0&limit=50`; orders use `skip=0&limit=10`. Their maximum `limit` is 100. Do not assume every collection endpoint has the same response envelope or a `total` field; bind the response shape to the individual endpoint and confirm it from live OpenAPI before building shared pagination logic.
 
 ## Payments (Paystack)
 
 - `POST /payments/initialize` — authenticated. Request: `{"order_id":123}`. Returns `authorization_url`, `access_code`, and generated `reference`. The backend calculates the amount from order items; never send an amount or mark an order paid from the client.
 - `POST /payments/reference/{reference}/verify` — authenticated. No request body. Use to reconcile a pending/uncertain attempt. The backend verifies with Paystack and checks reference, amount and NGN currency before applying success.
-- `GET /payments` and `GET /payments/{transaction_id}` — authenticated payment history/detail.
+- `GET /payments` and `GET /payments/{transaction_id}` — authenticated payment history/detail. The list accepts bounded `skip` and `limit` query parameters (default 10, maximum 100).
 - `POST /payments/webhook` — Paystack server-to-server endpoint; no bearer token. Paystack signature verification is mandatory. Do not call this route from browser code.
 - Legacy client-controlled payment status and transaction-creation routes are disabled (HTTP `410` and omitted from OpenAPI).
 
