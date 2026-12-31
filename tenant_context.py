@@ -76,6 +76,11 @@ def apply_tenant_query_filters(execute_state):
 def enforce_tenant_on_flush(session, flush_context, instances):
     tenant_id = _current_tenant_id.get()
 
+    if tenant_id is not None:
+        changed = session.new.union(session.dirty).union(session.deleted)
+        if any(isinstance(instance, TENANT_MODELS) for instance in changed):
+            session.info["analytics_cache_tenant_id"] = tenant_id
+
     for instance in session.new:
         if isinstance(instance, TENANT_MODELS):
             if tenant_id is None:
@@ -91,3 +96,16 @@ def enforce_tenant_on_flush(session, flush_context, instances):
         for instance in session.deleted:
             if isinstance(instance, TENANT_MODELS) and instance.tenant_id != tenant_id:
                 raise PermissionError("Cannot delete a record owned by another tenant")
+
+
+@event.listens_for(Session, "after_commit")
+def invalidate_analytics_after_commit(session):
+    tenant_id = session.info.pop("analytics_cache_tenant_id", None)
+    if tenant_id is not None:
+        from analytics_cache import invalidate_tenant_analytics
+        invalidate_tenant_analytics(tenant_id)
+
+
+@event.listens_for(Session, "after_rollback")
+def clear_pending_analytics_invalidation(session):
+    session.info.pop("analytics_cache_tenant_id", None)
