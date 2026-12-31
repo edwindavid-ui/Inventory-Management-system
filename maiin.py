@@ -1129,7 +1129,12 @@ async def paystack_webhook(
                 detail="Paystack webhook signing secret is not configured",
             )
         signature_valid = verify_paystack_signature(
-            payload, signature, PAYSTACK_WEBHOOK_SECRET
+            payload,
+            signature,
+            [
+                PAYSTACK_WEBHOOK_SECRET,
+                os.getenv("PAYSTACK_WEBHOOK_SECRET_PREVIOUS"),
+            ],
         )
     else:
         if not PAYSTACK_SECRET_KEY:
