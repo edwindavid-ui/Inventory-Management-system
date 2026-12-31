@@ -561,6 +561,15 @@ def add_order_item(
             status_code=400,
             detail="Cannot add items to an order that is not pending"
         )
+    pending_payment = db.query(models.PaymentTransactionModel.id).filter(
+        models.PaymentTransactionModel.order_id == order_id,
+        models.PaymentTransactionModel.status == "pending",
+    ).first()
+    if pending_payment:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot modify an order while a payment attempt is pending"
+        )
 
     product = db.query(models.ProductModel).filter(
         models.ProductModel.id == item.product_id
@@ -653,6 +662,15 @@ def update_order_item(
         raise HTTPException(
             status_code=400,
             detail="Cannot update items in an order that is not pending"
+        )
+    pending_payment = db.query(models.PaymentTransactionModel.id).filter(
+        models.PaymentTransactionModel.order_id == order_id,
+        models.PaymentTransactionModel.status == "pending",
+    ).first()
+    if pending_payment:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot modify an order while a payment attempt is pending"
         )
 
     order_item = db.query(models.OrderItemModel).filter(
