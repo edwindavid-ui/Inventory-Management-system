@@ -15,7 +15,7 @@ import hashlib
 import time
 from fastapi import Request
 from decimal import Decimal, ROUND_HALF_UP
-from paystack_security import verify_paystack_signature
+from paystack_security import verify_paystack_signature, verify_legacy_paystack_signature
 from fastapi.responses import JSONResponse
 from auth_security import decode_access_token
 from tenant_context import set_request_identity, reset_request_identity
@@ -950,12 +950,28 @@ async def paystack_webhook(
     # 1. Read the original request body
     payload = await request.body()
 
-    # 2. Verify Paystack's signature
-    if not PAYSTACK_WEBHOOK_SECRET or not PAYSTACK_SECRET_KEY:
-        raise HTTPException(status_code=503, detail="Paystack webhook verification is not configured")
-    signature = request.headers.get("Paystack-Signature", "")
+    # 2. Prefer Paystack's timestamped signing-secret header. During rollout,
+    # accept the deprecated X-Paystack-Signature only when the new header is absent.
+    if not PAYSTACK_SECRET_KEY:
+        raise HTTPException(status_code=503, detail="Paystack API verification is not configured")
 
-    if not verify_paystack_signature(payload, signature, PAYSTACK_WEBHOOK_SECRET):
+    signature = request.headers.get("Paystack-Signature")
+    if signature:
+        if not PAYSTACK_WEBHOOK_SECRET:
+            raise HTTPException(
+                status_code=503,
+                detail="Paystack webhook signing secret is not configured",
+            )
+        signature_valid = verify_paystack_signature(
+            payload, signature, PAYSTACK_WEBHOOK_SECRET
+        )
+    else:
+        legacy_signature = request.headers.get("x-paystack-signature", "")
+        signature_valid = verify_legacy_paystack_signature(
+            payload, legacy_signature, PAYSTACK_SECRET_KEY
+        )
+
+    if not signature_valid:
         raise HTTPException(
             status_code=401,
             detail="Invalid webhook signature"
