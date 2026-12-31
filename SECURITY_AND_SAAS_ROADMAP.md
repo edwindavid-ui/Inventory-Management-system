@@ -66,14 +66,14 @@ Required secrets/configuration:
 ## Remaining release blockers
 
 - Rehearse the migration against a backup/staging copy of the actual PostgreSQL/Neon schema. CI verifies a representative PostgreSQL 16 legacy fixture and rollback/re-upgrade, but it cannot prove the live database has identical constraints, extensions, or data anomalies.
-- Add PostgreSQL integration tests for concurrent inventory updates, payment initialization races, webhook idempotency, and cross-tenant foreign-key integrity.
+- Add broader PostgreSQL integration tests for order/payment initialization races, webhook idempotency, and cross-tenant foreign-key integrity. CI already tests conditional concurrent stock reservations.
 - Review and test every RBAC action against the final product roles.
 - Add a deliberate tenant-aware composite foreign-key strategy and consider PostgreSQL row-level security as defense in depth.
 - Implement Paystack subscription checkout, verified subscription webhooks, renewals, cancellations, dunning, and access enforcement behind `BUSINESS_BILLING_ENABLED`. The schema and disabled feature gate exist, but subscription charging/enforcement is not implemented yet.
 - Extend cache coverage carefully to other derived read models only after measuring hit rates and invalidation behavior. Never use cache as the source of truth for stock, payment, or subscription state.
 - Add background queues/workers (Celery only after selecting a practical hosting option), retry/backoff policies, dead-letter handling, and metrics.
 - Extend analytics with true cost-based inventory turnover, customer cohort/pattern analysis, demand seasonality, supplier lead-time modelling, and growth/risk modelling. Current revenue forecasts use weekday averages only when at least four weeks of history support them; inventory depletion estimates use recent paid stock reservations and disclose their limitations. The current revenue forecast is a transparent baseline, not a seasonality-aware ML model.
-- Add deployment health/readiness checks, secret configuration, backups, monitoring, Cloudflare edge/WAF configuration, and load testing.
+- Configure production secret management, backups, monitoring/alerts, Cloudflare edge/WAF rules, and load testing; liveness/readiness endpoints are already present.
 
 ## Safety rule
 
