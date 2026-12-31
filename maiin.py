@@ -653,7 +653,7 @@ async def paystack_webhook(
     # 2. Verify Paystack's signature
     signature = request.headers.get("Paystack-Signature", "")
 
-    if not verify_paystack_signature(payload, signature):
+    if not verify_paystack_signature(payload, signature, PAYSTACK_WEBHOOK_SECRET):
         raise HTTPException(
             status_code=401,
             detail="Invalid webhook signature"
