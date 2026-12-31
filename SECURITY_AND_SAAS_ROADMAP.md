@@ -69,6 +69,7 @@ Required secrets/configuration:
 - Add broader PostgreSQL integration tests for order/payment initialization races, webhook idempotency, and cross-tenant foreign-key integrity. CI already tests conditional concurrent stock reservations.
 - Review and test every RBAC action against the final product roles.
 - Add a deliberate tenant-aware composite foreign-key strategy and consider PostgreSQL row-level security as defense in depth.
+- Keep future sharding tenant-aware (tenant ID as the routing key) and introduce it only after measured single-cluster limits; do not shard prematurely.
 - Implement Paystack subscription checkout, verified subscription webhooks, renewals, cancellations, dunning, and access enforcement behind `BUSINESS_BILLING_ENABLED`. The schema and disabled feature gate exist, but subscription charging/enforcement is not implemented yet.
 - Extend cache coverage carefully to other derived read models only after measuring hit rates and invalidation behavior. Never use cache as the source of truth for stock, payment, or subscription state.
 - Add background queues/workers (Celery only after selecting a practical hosting option), retry/backoff policies, dead-letter handling, and metrics.
