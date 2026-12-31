@@ -119,6 +119,25 @@ def upgrade() -> None:
     op.create_index("ix_business_subscription_payments_reference", "business_subscription_payments", ["reference"], unique=True)
     op.create_index("ix_subscription_payments_tenant_created", "business_subscription_payments", ["tenant_id", "created_at"])
 
+    op.create_table(
+        "stock_movements",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("tenant_id", sa.Integer(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("product_id", sa.Integer(), sa.ForeignKey("products.id", ondelete="RESTRICT"), nullable=False),
+        sa.Column("product_name", sa.String(length=100), nullable=False),
+        sa.Column("movement_type", sa.String(length=40), nullable=False),
+        sa.Column("quantity_change", sa.Integer(), nullable=False),
+        sa.Column("reference_type", sa.String(length=40), nullable=True),
+        sa.Column("reference_id", sa.Integer(), nullable=True),
+        sa.Column("note", sa.String(length=255), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.CheckConstraint("quantity_change <> 0", name="ck_stock_movement_nonzero"),
+    )
+    op.create_index("ix_stock_movements_id", "stock_movements", ["id"], unique=False)
+    op.create_index("ix_stock_movements_tenant_id", "stock_movements", ["tenant_id"], unique=False)
+    op.create_index("ix_stock_movements_product_id", "stock_movements", ["product_id"], unique=False)
+    op.create_index("ix_stock_movements_tenant_product_created", "stock_movements", ["tenant_id", "product_id", "created_at"])
+
     for table in (
         "products", "categories", "suppliers", "customers",
         "orders", "order_items", "payment_transactions",
@@ -156,6 +175,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_index("ix_stock_movements_tenant_product_created", table_name="stock_movements")
+    op.drop_index("ix_stock_movements_product_id", table_name="stock_movements")
+    op.drop_index("ix_stock_movements_tenant_id", table_name="stock_movements")
+    op.drop_index("ix_stock_movements_id", table_name="stock_movements")
+    op.drop_table("stock_movements")
+
     op.drop_index("ix_subscription_payments_tenant_created", table_name="business_subscription_payments")
     op.drop_index("ix_business_subscription_payments_reference", table_name="business_subscription_payments")
     op.drop_index("ix_business_subscription_payments_tenant_id", table_name="business_subscription_payments")
