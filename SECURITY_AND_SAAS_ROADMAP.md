@@ -14,6 +14,7 @@ This work is being built on `feat/secure-multitenant-saas-upgrade`. The draft pu
 ### Authentication and access control
 - Added Argon2 password hashing (with bcrypt verification fallback), short-lived JWT access tokens, and strong secret validation.
 - Added business registration and login.
+- Added separate business-subscription and subscription-payment tables; these are distinct from customer order-payment transactions. The `BUSINESS_BILLING_ENABLED` feature gate defaults to false and blocks subscription operations while disabled.
 - Added opaque refresh tokens; only SHA-256 hashes are stored. Refresh tokens rotate on use, and reuse of a rotated token revokes the user's active sessions for that business.
 - Added logout/revocation and a one-time legacy-business claim route protected by `LEGACY_TENANT_CLAIM_SECRET`.
 - Protected API routes with bearer-token authentication and re-check the active user, tenant, and membership on each request.
@@ -61,7 +62,7 @@ Required secrets/configuration:
 - Add PostgreSQL integration tests for concurrent inventory updates, payment initialization races, webhook idempotency, and cross-tenant foreign-key integrity.
 - Review and test every RBAC action against the final product roles.
 - Add a deliberate tenant-aware composite foreign-key strategy and consider PostgreSQL row-level security as defense in depth.
-- Add subscription billing as a separate domain from customer order payments. It must remain disabled by default with `BUSINESS_BILLING_ENABLED=false`; subscription enforcement/charging is not implemented yet.
+- Implement Paystack subscription checkout, verified subscription webhooks, renewals, cancellations, dunning, and access enforcement behind `BUSINESS_BILLING_ENABLED`. The schema and disabled feature gate exist, but subscription charging/enforcement is not implemented yet.
 - Add Redis caching with tenant-aware keys and safe invalidation. Never use cache as the source of truth for stock, payment, or subscription state.
 - Add background queues/workers (Celery only after selecting a practical hosting option), retry/backoff policies, dead-letter handling, and metrics.
 - Build tenant-scoped historical/live analytics and forecasting. Forecasts must disclose coverage and uncertainty and must not invent certainty where history is insufficient.
