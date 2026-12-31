@@ -8,16 +8,22 @@ import json
 import os
 from typing import Any
 
-from redis import Redis
-from redis.exceptions import RedisError
+try:
+    from redis import Redis
+    from redis.exceptions import RedisError
+except ImportError:  # Analytics falls back to PostgreSQL when Redis is not configured.
+    Redis = None
 
-_client: Redis | None = None
+    class RedisError(Exception):
+        pass
+
+_client: Any | None = None
 
 
-def _client_or_none() -> Redis | None:
+def _client_or_none() -> Any | None:
     global _client
     url = os.getenv("REDIS_URL")
-    if not url:
+    if not url or Redis is None:
         return None
     if _client is None:
         _client = Redis.from_url(
@@ -30,7 +36,7 @@ def _client_or_none() -> Redis | None:
     return _client
 
 
-def _version(client: Redis, tenant_id: int) -> str:
+def _version(client: Any, tenant_id: int) -> str:
     environment = os.getenv("APP_ENV", "development").lower()
     return client.get(f"analytics:{environment}:tenant:{tenant_id}:version") or "0"
 
