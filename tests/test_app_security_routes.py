@@ -83,6 +83,31 @@ def test_api_requires_auth_and_isolates_business_records(monkeypatch):
         })
         assert login.status_code == 200, login.text
 
+        # Logging out one device/session must not let replay of that revoked
+        # token revoke a different, still-active session.
+        second_device_login = client.post("/auth/login", json={
+            "email": "owner1@example.com",
+            "password": "first-business-secure-password",
+            "business_slug": "first-test-business",
+        })
+        assert second_device_login.status_code == 200, second_device_login.text
+        logged_out = client.post(
+            "/auth/logout",
+            json={"refresh_token": login.json()["refresh_token"]},
+            headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+        )
+        assert logged_out.status_code == 200, logged_out.text
+        revoked_logout_token = client.post(
+            "/auth/refresh",
+            json={"refresh_token": login.json()["refresh_token"]},
+        )
+        assert revoked_logout_token.status_code == 401
+        surviving_session = client.post(
+            "/auth/refresh",
+            json={"refresh_token": second_device_login.json()["refresh_token"]},
+        )
+        assert surviving_session.status_code == 200, surviving_session.text
+
         staff_member = client.post("/auth/members", json={
             "email": "staff1@example.com",
             "password": "staff-member-secure-password",
