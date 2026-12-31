@@ -76,6 +76,49 @@ def upgrade() -> None:
     op.create_index("ix_refresh_token_sessions_token_hash", "refresh_token_sessions", ["token_hash"], unique=True)
     op.create_index("ix_refresh_sessions_user_tenant", "refresh_token_sessions", ["user_id", "tenant_id"])
 
+    # Business subscription billing is deliberately separate from customer
+    # order payments and remains inactive until explicitly enabled.
+    op.create_table(
+        "business_subscriptions",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("tenant_id", sa.Integer(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("plan_code", sa.String(length=50), nullable=False),
+        sa.Column("status", sa.String(length=20), nullable=False, server_default="inactive"),
+        sa.Column("provider", sa.String(length=20), nullable=False, server_default="paystack"),
+        sa.Column("provider_customer_code", sa.String(length=120), nullable=True),
+        sa.Column("provider_subscription_code", sa.String(length=120), nullable=True),
+        sa.Column("next_payment_date", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.CheckConstraint(
+            "status IN ('inactive', 'trialing', 'active', 'past_due', 'cancelled')",
+            name="ck_business_subscription_status",
+        ),
+    )
+    op.create_index("ix_business_subscriptions_id", "business_subscriptions", ["id"], unique=False)
+    op.create_index("ix_business_subscriptions_tenant_id", "business_subscriptions", ["tenant_id"], unique=True)
+
+    op.create_table(
+        "business_subscription_payments",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("tenant_id", sa.Integer(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("subscription_id", sa.Integer(), sa.ForeignKey("business_subscriptions.id", ondelete="RESTRICT"), nullable=False),
+        sa.Column("reference", sa.String(length=100), nullable=False),
+        sa.Column("amount", sa.Numeric(12, 2), nullable=False),
+        sa.Column("currency", sa.String(length=3), nullable=False, server_default="NGN"),
+        sa.Column("status", sa.String(length=20), nullable=False, server_default="pending"),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column("paid_at", sa.DateTime(timezone=True), nullable=True),
+        sa.CheckConstraint(
+            "status IN ('pending', 'success', 'failed')",
+            name="ck_business_subscription_payment_status",
+        ),
+    )
+    op.create_index("ix_business_subscription_payments_id", "business_subscription_payments", ["id"], unique=False)
+    op.create_index("ix_business_subscription_payments_tenant_id", "business_subscription_payments", ["tenant_id"], unique=False)
+    op.create_index("ix_business_subscription_payments_reference", "business_subscription_payments", ["reference"], unique=True)
+    op.create_index("ix_subscription_payments_tenant_created", "business_subscription_payments", ["tenant_id", "created_at"])
+
     for table in (
         "products", "categories", "suppliers", "customers",
         "orders", "order_items", "payment_transactions",
@@ -113,6 +156,16 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_index("ix_subscription_payments_tenant_created", table_name="business_subscription_payments")
+    op.drop_index("ix_business_subscription_payments_reference", table_name="business_subscription_payments")
+    op.drop_index("ix_business_subscription_payments_tenant_id", table_name="business_subscription_payments")
+    op.drop_index("ix_business_subscription_payments_id", table_name="business_subscription_payments")
+    op.drop_table("business_subscription_payments")
+
+    op.drop_index("ix_business_subscriptions_tenant_id", table_name="business_subscriptions")
+    op.drop_index("ix_business_subscriptions_id", table_name="business_subscriptions")
+    op.drop_table("business_subscriptions")
+
     for table, constraint_name in (
         ("categories", "uq_categories_tenant_name"),
         ("suppliers", "uq_suppliers_tenant_email"),
