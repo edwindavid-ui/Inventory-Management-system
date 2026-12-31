@@ -70,5 +70,11 @@ jobs:
           test -f auth_api.py
           test -f tenant_context.py
           test -f analytics_api.py
+          test -f analytics_cache.py
+          test -f rate_limit.py
+          test -f business_billing.py
+          test -f auth_security.py
+          test -f tests/fixtures/legacy_schema.sql
+          test -f tests/verify_postgres_migration.py
           test -f alembic/versions/20261231_0001_tenant_auth_foundation.py
           test -f Dockerfile
