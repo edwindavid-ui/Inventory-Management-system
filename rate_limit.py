@@ -4,11 +4,18 @@ import os
 import ipaddress
 import time
 from collections import defaultdict
+from typing import Any
 
-from redis.asyncio import Redis
-from redis.exceptions import RedisError
+try:
+    from redis.asyncio import Redis
+    from redis.exceptions import RedisError
+except ImportError:  # Cloudflare staging uses the bounded in-isolate fallback.
+    Redis = None
 
-_redis: Redis | None = None
+    class RedisError(Exception):
+        pass
+
+_redis: Any | None = None
 _memory_hits: dict[str, list[float]] = defaultdict(list)
 _memory_lock = asyncio.Lock()
 
@@ -25,10 +32,10 @@ def get_client_ip(request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _redis_client() -> Redis | None:
+def _redis_client() -> Any | None:
     global _redis
     url = os.getenv("REDIS_URL")
-    if not url:
+    if not url or Redis is None:
         return None
     if _redis is None:
         _redis = Redis.from_url(url, encoding="utf-8", decode_responses=True)
