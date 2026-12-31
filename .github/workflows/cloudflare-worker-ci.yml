@@ -60,6 +60,8 @@ jobs:
           PY
 
       - name: Smoke-test the Python Worker runtime
+        env:
+          CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: postgresql://postgres:postgres@127.0.0.1:5432/inventory_test
         run: |
           set -euo pipefail
           uv run pywrangler dev --local --port 8787 > worker-dev.log 2>&1 &

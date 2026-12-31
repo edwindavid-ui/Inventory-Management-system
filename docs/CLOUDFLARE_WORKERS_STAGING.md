@@ -19,10 +19,10 @@ Python Workers use Python 3.13+ and Pywrangler. The project manifest is `pyproje
 ```bash
 uv sync --dev
 uv run pywrangler deploy --dry-run
-uv run pywrangler dev
+CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="postgresql://postgres:password@127.0.0.1:5432/inventory_db" uv run pywrangler dev
 ```
 
-The CI build checks the generated Worker bundle against Cloudflare's 64 MiB uncompressed size limit and smoke-tests the `/health` endpoint in the Python Worker runtime.
+The CI build checks the generated Worker bundle against Cloudflare's 64 MiB uncompressed size limit and smoke-tests the `/health` endpoint in the Python Worker runtime. Local `pywrangler dev` needs a local PostgreSQL connection string for Hyperdrive emulation; the environment variable shown above is a local-only setting and must never be used as a deployed database credential.
 
 ## Required staging secrets and variables
 
