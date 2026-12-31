@@ -68,7 +68,7 @@ class ProductModel(Base):
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=True)
     supplier = relationship("SupplierModel", back_populates="products")
 
-    order_items = relationship("OrderItemModel")
+    order_items = relationship("OrderItemModel", back_populates="product")
 
 
 class CategoryModel(Base):
@@ -118,7 +118,7 @@ class OrderItemModel(Base):
     unit_price = Column(Float, nullable=False)
 
     order = relationship("OrderModel")
-    product = relationship("ProductModel")
+    product = relationship("ProductModel", back_populates="order_items")
 
 class CustomerModel(Base):
     __tablename__ = "customers"
