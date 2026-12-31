@@ -149,15 +149,25 @@ def main() -> None:
             duplicate_rejected = True
         assert duplicate_rejected, "Duplicate order product line was not rejected"
 
-    # No tenant context must expose no business rows, even to the table owner
-    # because the migration forces row-level security.
+    # PostgreSQL superusers bypass RLS even with FORCE ROW LEVEL SECURITY.
+    # Verify fail-closed behaviour using a separate non-owner, non-superuser role.
     with engine.begin() as connection:
+        connection.execute(text("DROP ROLE IF EXISTS rls_verification_reader"))
+        connection.execute(text("CREATE ROLE rls_verification_reader NOLOGIN"))
+        connection.execute(text("GRANT USAGE ON SCHEMA public TO rls_verification_reader"))
+        connection.execute(text("GRANT SELECT ON products TO rls_verification_reader"))
+        connection.execute(text("SET LOCAL ROLE rls_verification_reader"))
         connection.execute(
             text("SELECT set_config('app.current_tenant_id', '', true)")
         )
-        assert connection.execute(
+        visible_rows_without_context = connection.execute(
             text("SELECT COUNT(*) FROM products")
-        ).scalar_one() == 0
+        ).scalar_one()
+        assert visible_rows_without_context == 0, (
+            "RLS exposed product rows without a tenant context to a restricted role"
+        )
+        connection.execute(text("RESET ROLE"))
+        connection.execute(text("DROP ROLE rls_verification_reader"))
 
     # Exercise the same conditional SQL stock reservation used by the API.
     with engine.begin() as connection:
