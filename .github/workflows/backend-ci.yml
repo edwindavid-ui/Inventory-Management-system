@@ -66,6 +66,9 @@ jobs:
           python -m alembic downgrade base
           python src/create_tables.py
           PYTHONPATH=src python tests/verify_postgres_migration.py
+          PGPASSWORD=postgres psql -h localhost -U postgres -d inventory_test -v ON_ERROR_STOP=1 -c "CREATE ROLE inventory_app_ci LOGIN PASSWORD 'inventory_app_ci' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;"
+          PGPASSWORD=postgres psql -h localhost -U postgres -d inventory_test -v ON_ERROR_STOP=1 -c "GRANT USAGE ON SCHEMA public TO inventory_app_ci; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO inventory_app_ci; GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO inventory_app_ci; GRANT EXECUTE ON FUNCTION public.lookup_payment_webhook_reference(text) TO inventory_app_ci;"
+          DATABASE_URL=postgresql+psycopg2://inventory_app_ci:inventory_app_ci@localhost:5432/inventory_test PYTHONPATH=src python tests/verify_postgres_payment_safety.py
 
       - name: Run automated tests
         run: python -m pytest -q
@@ -93,6 +96,7 @@ jobs:
           test -f database/legacy_schema.sql
           test -f tests/fixtures/legacy_schema.sql
           test -f tests/verify_postgres_migration.py
+          test -f tests/verify_postgres_payment_safety.py
           test -f alembic/versions/20261231_0001_tenant_auth_foundation.py
           test -f alembic/versions/20261231_0002_tenant_aware_foreign_keys.py
           test -f alembic/versions/20261231_0003_tenant_row_level_security.py
