@@ -31,7 +31,8 @@ This work is being built on `feat/secure-multitenant-saas-upgrade`. The draft pu
 - Order-item quantity changes and cancellation stock restoration remain transactional. Cancellation is blocked while a payment is pending or after payment succeeds; a late verified payment for an already-cancelled legacy order is marked paid and explicitly flagged for refund handling.
 
 ### Performance and operations foundations
-- Added Docker and CI configuration.
+- Added Docker and CI configuration. CI now starts PostgreSQL 16, creates a representative legacy schema, runs the tenant migration, verifies backfill/sequence/uniqueness/tenant isolation, downgrades, and upgrades again.
+- Added composite tenant indexes for common product, order, order-item, and payment queries, plus bounded pagination for product/category/supplier/customer lists.
 - Added PostgreSQL connection pre-ping, connection recycling, configurable pool size/overflow/timeout, and connection timeout.
 - Added Redis-backed atomic rate limiting for public authentication/webhook routes and authenticated tenant-user traffic. Development uses a bounded in-process fallback; production fails closed unless Redis is configured.
 - Added short-lived, tenant-versioned Redis caching for derived analytics only. Committed tenant data changes and verified payment webhooks invalidate that tenant's analytics cache; stock and payment truth always comes from PostgreSQL.
@@ -63,7 +64,7 @@ Required secrets/configuration:
 
 ## Remaining release blockers
 
-- Run the Alembic migration against the actual PostgreSQL/Neon schema and rehearse both upgrade and rollback on a disposable database. CI currently compiles Python and runs SQLite ORM tests; it is not a substitute for PostgreSQL migration verification.
+- Rehearse the migration against a backup/staging copy of the actual PostgreSQL/Neon schema. CI verifies a representative PostgreSQL 16 legacy fixture and rollback/re-upgrade, but it cannot prove the live database has identical constraints, extensions, or data anomalies.
 - Add PostgreSQL integration tests for concurrent inventory updates, payment initialization races, webhook idempotency, and cross-tenant foreign-key integrity.
 - Review and test every RBAC action against the final product roles.
 - Add a deliberate tenant-aware composite foreign-key strategy and consider PostgreSQL row-level security as defense in depth.
