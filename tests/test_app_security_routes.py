@@ -17,6 +17,8 @@ def test_authentication_routes_are_registered():
     assert "/auth/refresh" in route_paths
     assert "/auth/logout" in route_paths
     assert "/auth/claim-legacy" in route_paths
+    assert "/health" in route_paths
+    assert "/ready" in route_paths
 
 
 def test_webhook_remains_registered_as_public_provider_callback():
@@ -29,6 +31,9 @@ def test_api_requires_auth_and_isolates_business_records():
     models.Base.metadata.create_all(bind=engine)
 
     with TestClient(maiin.app) as client:
+        assert client.get("/health").status_code == 200
+        assert client.get("/ready").status_code == 200
+
         unauthorized = client.get("/products")
         assert unauthorized.status_code == 401
 
