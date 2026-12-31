@@ -55,6 +55,48 @@ class RefreshTokenSessionModel(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class BusinessSubscriptionModel(Base):
+    __tablename__ = "business_subscriptions"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('inactive', 'trialing', 'active', 'past_due', 'cancelled')",
+            name="ck_business_subscription_status",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    plan_code = Column(String(50), nullable=False)
+    status = Column(String(20), nullable=False, default="inactive")
+    provider = Column(String(20), nullable=False, default="paystack")
+    provider_customer_code = Column(String(120), nullable=True)
+    provider_subscription_code = Column(String(120), nullable=True)
+    next_payment_date = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class BusinessSubscriptionPaymentModel(Base):
+    __tablename__ = "business_subscription_payments"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'success', 'failed')",
+            name="ck_business_subscription_payment_status",
+        ),
+        Index("ix_subscription_payments_tenant_created", "tenant_id", "created_at"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
+    subscription_id = Column(Integer, ForeignKey("business_subscriptions.id", ondelete="RESTRICT"), nullable=False)
+    reference = Column(String(100), unique=True, nullable=False, index=True)
+    amount = Column(Numeric(12, 2), nullable=False)
+    currency = Column(String(3), nullable=False, default="NGN")
+    status = Column(String(20), nullable=False, default="pending")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    paid_at = Column(DateTime(timezone=True), nullable=True)
+
+
 class ProductModel(Base):
     __tablename__ = "products"
 
