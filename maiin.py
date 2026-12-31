@@ -931,6 +931,14 @@ def initialize_payment(
                 "reference": reference,
             },
         )
+    except ValueError:
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "message": "Paystack returned an unreadable response; the attempt remains pending",
+                "reference": reference,
+            },
+        )
 
     if not isinstance(result, dict) or not result.get("status"):
         transaction.status = "failed"
@@ -943,7 +951,8 @@ def initialize_payment(
             },
         )
 
-    if not result.get("data", {}).get("authorization_url") or not result.get("data", {}).get("access_code"):
+    provider_data = result.get("data")
+    if not isinstance(provider_data, dict) or not provider_data.get("authorization_url") or not provider_data.get("access_code"):
         raise HTTPException(
             status_code=502,
             detail={
@@ -953,8 +962,8 @@ def initialize_payment(
         )
     return {
         "message": "Payment initialized successfully",
-        "authorization_url": result["data"]["authorization_url"],
-        "access_code": result["data"]["access_code"],
+        "authorization_url": provider_data["authorization_url"],
+        "access_code": provider_data["access_code"],
         "reference": reference
     }
 
