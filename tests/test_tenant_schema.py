@@ -121,3 +121,6 @@ def test_tenant_analytics_indexes_cover_payment_and_stock_history_queries():
     assert movement_indexes["ix_stock_movements_tenant_type_reference_created"] == (
         "tenant_id", "movement_type", "reference_type", "created_at"
     )
+    assert movement_indexes["ix_stock_movements_tenant_created"] == (
+        "tenant_id", "created_at"
+    )
