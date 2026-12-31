@@ -13,9 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from jose import JWTError, jwt
-from passlib.context import CryptContext
-
-_password_context = CryptContext(schemes=["argon2", "bcrypt"], deprecated="auto")
+_password_context = None
 ALGORITHM = "HS256"
 ACCESS_TOKEN_MINUTES = int(os.getenv("ACCESS_TOKEN_MINUTES", "15"))
 REFRESH_TOKEN_DAYS = int(os.getenv("REFRESH_TOKEN_DAYS", "30"))
@@ -28,15 +26,28 @@ def _jwt_secret() -> str:
     return secret
 
 
+def _get_password_context():
+    """Load Passlib only inside a request, after Workers entropy is available."""
+    global _password_context
+    if _password_context is None:
+        from passlib.context import CryptContext
+
+        _password_context = CryptContext(
+            schemes=["argon2", "bcrypt"],
+            deprecated="auto",
+        )
+    return _password_context
+
+
 def hash_password(password: str) -> str:
     if len(password) < 12:
         raise ValueError("Password must contain at least 12 characters")
-    return _password_context.hash(password)
+    return _get_password_context().hash(password)
 
 
 def verify_password(password: str, password_hash: str) -> bool:
     try:
-        return _password_context.verify(password, password_hash)
+        return _get_password_context().verify(password, password_hash)
     except (ValueError, TypeError):
         return False
 
