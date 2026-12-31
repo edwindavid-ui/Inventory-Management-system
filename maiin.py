@@ -681,6 +681,22 @@ def update_order_status(
             detail=f"Cannot change order from {order.status} to {new_status}"
         )
 
+    if new_status == "cancelled":
+        if order.payment_status == "paid":
+            raise HTTPException(
+                status_code=409,
+                detail="Paid orders require a refund workflow before cancellation"
+            )
+        pending_payment = db.query(models.PaymentTransactionModel.id).filter(
+            models.PaymentTransactionModel.order_id == order_id,
+            models.PaymentTransactionModel.status == "pending",
+        ).first()
+        if pending_payment:
+            raise HTTPException(
+                status_code=409,
+                detail="Wait for the pending payment attempt to resolve before cancelling this order"
+            )
+
     if new_status == "processing":
         if order.payment_status != "paid":
             raise HTTPException(
@@ -989,15 +1005,24 @@ async def paystack_webhook(
     if order is None:
         return {"message": "Associated order not found"}
 
+    if order.status == "cancelled":
+        transaction.status = "success"
+        order.payment_status = "paid"
+        db.info["analytics_cache_tenant_id"] = order.tenant_id
+        db.commit()
+        return {
+            "message": "Payment verified for a cancelled order; a refund is required",
+            "requires_refund": True,
+            "reference": reference,
+            "order_id": order.id,
+        }
+
     if order.payment_status == "paid":
         transaction.status = "success"
         db.info["analytics_cache_tenant_id"] = transaction.tenant_id
         db.commit()
 
         return {"message": "Order payment already recorded"}
-
-    if order.status == "cancelled":
-        return {"message": "Cannot complete payment for cancelled order"}
 
     # 10. Update payment and order together
     try:
