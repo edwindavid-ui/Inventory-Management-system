@@ -69,18 +69,19 @@ def main() -> None:
         )
 
         # The unique order-line constraint must reject a duplicate product line.
+        duplicate_rejected = False
         try:
-            connection.execute(
-                text(
-                    "INSERT INTO order_items (order_id, product_id, quantity, unit_price, tenant_id) "
-                    "VALUES (1, 1, 1, 2500.00, :tenant_id)"
-                ),
-                {"tenant_id": tenant_id},
-            )
+            with connection.begin_nested():
+                connection.execute(
+                    text(
+                        "INSERT INTO order_items (order_id, product_id, quantity, unit_price, tenant_id) "
+                        "VALUES (1, 1, 1, 2500.00, :tenant_id)"
+                    ),
+                    {"tenant_id": tenant_id},
+                )
         except IntegrityError:
-            pass
-        else:
-            raise AssertionError("Duplicate order product line was not rejected")
+            duplicate_rejected = True
+        assert duplicate_rejected, "Duplicate order product line was not rejected"
 
     db = SessionLocal()
     tokens = set_request_identity(tenant_id=next_tenant_id, user_id=999, role="owner")
