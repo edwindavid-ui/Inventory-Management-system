@@ -45,3 +45,17 @@ def test_legacy_x_paystack_signature_is_verified_during_migration():
     assert not verify_legacy_paystack_signature(payload + b" ", signature, secret)
     assert not verify_legacy_paystack_signature(payload, "not-a-signature", secret)
     assert not verify_legacy_paystack_signature(payload, signature, None)
+
+
+
+def test_accepts_old_and_new_signing_secrets_during_rotation():
+    body = b'{"event":"charge.success"}'
+    old_secret = "whsec_previous"
+    new_secret = "whsec_current"
+    timestamp = 1800000000
+    old_signature = make_header(body, old_secret, timestamp).split(",", 1)[1]
+    new_signature = make_header(body, new_secret, timestamp).split(",", 1)[1]
+    header = f"t={timestamp},{old_signature},{new_signature}"
+    assert verify_paystack_signature(
+        body, header, [new_secret, old_secret], now=timestamp
+    )
