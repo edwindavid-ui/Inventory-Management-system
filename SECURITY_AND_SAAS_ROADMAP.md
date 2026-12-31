@@ -33,6 +33,7 @@ This work is being built on `feat/secure-multitenant-saas-upgrade`. The draft pu
 - Added Docker and CI configuration.
 - Added PostgreSQL connection pre-ping, connection recycling, configurable pool size/overflow/timeout, and connection timeout.
 - Added Redis-backed atomic rate limiting for public authentication/webhook routes and authenticated tenant-user traffic. Development uses a bounded in-process fallback; production fails closed unless Redis is configured.
+- Added tenant-scoped analytics endpoints for live inventory/order/payment metrics, historical paid revenue, product performance, stock/payment recommendations, and a cautious baseline revenue forecast that reports insufficient data instead of fabricating results.
 - Added tests for password/JWT/refresh primitives, tenant model metadata, tenant ORM filtering, and authenticated cross-business product isolation.
 
 ## Migration and first-owner setup
@@ -65,7 +66,7 @@ Required secrets/configuration:
 - Implement Paystack subscription checkout, verified subscription webhooks, renewals, cancellations, dunning, and access enforcement behind `BUSINESS_BILLING_ENABLED`. The schema and disabled feature gate exist, but subscription charging/enforcement is not implemented yet.
 - Add Redis caching with tenant-aware keys and safe invalidation. Never use cache as the source of truth for stock, payment, or subscription state.
 - Add background queues/workers (Celery only after selecting a practical hosting option), retry/backoff policies, dead-letter handling, and metrics.
-- Build tenant-scoped historical/live analytics and forecasting. Forecasts must disclose coverage and uncertainty and must not invent certainty where history is insufficient.
+- Extend analytics with stock-movement history, true cost-based inventory turnover, customer cohort/pattern analysis, category performance, demand/depletion forecasts, seasonality and growth/risk modelling. The current revenue forecast is a transparent baseline, not a seasonality-aware ML model.
 - Add deployment health/readiness checks, secret configuration, backups, monitoring, Cloudflare edge/WAF configuration, and load testing.
 
 ## Safety rule
