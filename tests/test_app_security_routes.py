@@ -203,10 +203,43 @@ def test_api_requires_auth_and_isolates_business_records(monkeypatch):
 
         monkeypatch.setattr(maiin.Session, "rollback", tracked_rollback)
 
+        webhook_secret = "whsec_test_webhook_secret"
+        monkeypatch.setattr(maiin, "PAYSTACK_WEBHOOK_SECRET", webhook_secret)
+
         def simulate_paystack_verify(*args, **kwargs):
             # Provider I/O must happen only after the route releases its
             # initial SQLAlchemy transaction/locks.
             assert rollback_state["called"], "DB transaction was held during Paystack verification"
+
+            # Simulate the webhook winning the race while the verification
+            # request is waiting on Paystack. The verifier must re-lock and
+            # observe the already-successful transaction rather than apply
+            # a stale state transition.
+            race_payload = json.dumps({
+                "event": "charge.success",
+                "data": {
+                    "reference": payment_reference,
+                    "status": "success",
+                    "amount": 5000,
+                    "currency": "NGN",
+                },
+            }, separators=(",", ":")).encode()
+            race_timestamp = str(int(time.time()))
+            race_signature = hmac.new(
+                webhook_secret.encode(),
+                race_timestamp.encode() + b"." + race_payload,
+                hashlib.sha512,
+            ).hexdigest()
+            race_webhook = client.post(
+                "/payments/webhook",
+                content=race_payload,
+                headers={
+                    "Paystack-Signature": f"t={race_timestamp},v1=whk_test:{race_signature}",
+                    "Content-Type": "application/json",
+                },
+            )
+            assert race_webhook.status_code == 200, race_webhook.text
+
             return httpx.Response(
                 200,
                 request=httpx.Request(
@@ -235,8 +268,6 @@ def test_api_requires_auth_and_isolates_business_records(monkeypatch):
         assert verified.status_code == 200, verified.text
         assert verified.json()["status"] == "success"
 
-        webhook_secret = "whsec_test_webhook_secret"
-        monkeypatch.setattr(maiin, "PAYSTACK_WEBHOOK_SECRET", webhook_secret)
         webhook_payload = json.dumps({
             "event": "charge.success",
             "data": {
