@@ -81,32 +81,52 @@ jobs:
           DATABASE_URL: postgresql+psycopg2://postgres:postgres@127.0.0.1:5432/inventory_test
         run: |
           set -euo pipefail
-          psql -h localhost -U postgres -d inventory_test -v ON_ERROR_STOP=1 \\
-            -c "CREATE ROLE inventory_app LOGIN PASSWORD 'inventory_app_ci' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;"
-          psql -h localhost -U postgres -d inventory_test -v ON_ERROR_STOP=1 \\
-            -f tests/fixtures/legacy_schema.sql
+          psql -h localhost -U postgres -d inventory_test -v ON_ERROR_STOP=1 -c "CREATE ROLE inventory_app LOGIN PASSWORD 'inventory_app_ci' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;"
+          psql -h localhost -U postgres -d inventory_test -v ON_ERROR_STOP=1 -f tests/fixtures/legacy_schema.sql
           uv run python -m alembic upgrade head
-          psql -h localhost -U postgres -d inventory_test -v ON_ERROR_STOP=1 \\
-            -c "GRANT USAGE ON SCHEMA public TO inventory_app; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO inventory_app; GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO inventory_app; GRANT EXECUTE ON FUNCTION lookup_payment_webhook_reference(text) TO inventory_app;"
+          psql -h localhost -U postgres -d inventory_test -v ON_ERROR_STOP=1 -c "GRANT USAGE ON SCHEMA public TO inventory_app; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO inventory_app; GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO inventory_app; GRANT EXECUTE ON FUNCTION lookup_payment_webhook_reference(text) TO inventory_app;"
 
       - name: Smoke-test the Python Worker runtime and authentication
         env:
           CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: postgresql://inventory_app:inventory_app_ci@127.0.0.1:5432/inventory_test
         run: |
           set -euo pipefail
-          printf '%s\\n' 'JWT_SECRET_KEY=cloudflare-worker-ci-only-secret-00000000000000000000000000000000' > .dev.vars
+          printf '%s\n' 'JWT_SECRET_KEY=cloudflare-worker-ci-only-secret-00000000000000000000000000000000' > .dev.vars
           uv run pywrangler dev --local --port 8787 > worker-dev.log 2>&1 &
           worker_pid=$!
           trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
+
+          ready=false
           for attempt in $(seq 1 45); do
-            if curl --silent --show-error --fail http://127.0.0.1:8787/health >/dev/null \
-              && curl --silent --show-error --fail http://127.0.0.1:8787/ready; then
-              exit 0
+            if curl --silent --show-error --fail http://127.0.0.1:8787/health >/dev/null && curl --silent --show-error --fail http://127.0.0.1:8787/ready >/dev/null; then
+              ready=true
+              break
             fi
             sleep 1
           done
-          cat worker-dev.log
-          exit 1
+          if [ "$ready" != "true" ]; then
+            cat worker-dev.log
+            exit 1
+          fi
+
+          register_status=$(curl --silent --show-error -o /tmp/register.json -w "%{http_code}" -H "content-type: application/json" -d '{"business_name":"Worker Smoke Business","business_slug":"worker-smoke-business","email":"worker-smoke@example.com","password":"worker-smoke-password-123"}' http://127.0.0.1:8787/auth/register)
+          if [ "$register_status" != "201" ]; then
+            cat /tmp/register.json
+            cat worker-dev.log
+            exit 1
+          fi
+
+          login_status=$(curl --silent --show-error -o /tmp/login.json -w "%{http_code}" -H "content-type: application/json" -d '{"email":"worker-smoke@example.com","business_slug":"worker-smoke-business","password":"worker-smoke-password-123"}' http://127.0.0.1:8787/auth/login)
+          if [ "$login_status" != "200" ]; then
+            cat /tmp/login.json
+            cat worker-dev.log
+            exit 1
+          fi
+
+          access_token=$(python -c 'import json; print(json.load(open("/tmp/login.json"))["access_token"])')
+          test -n "$access_token"
+          curl --silent --show-error --fail -H "Authorization: Bearer $access_token" http://127.0.0.1:8787/products >/tmp/products.json
+          python -c 'import json; json.load(open("/tmp/products.json"))'
 
       - name: Preserve Worker build output for inspection
         if: always()
