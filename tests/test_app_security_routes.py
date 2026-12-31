@@ -5,6 +5,7 @@ os.environ["DATABASE_URL"] = "sqlite:////tmp/inventory_saas_security_tests.db"
 os.environ.setdefault("JWT_SECRET_KEY", "test-secret-that-is-at-least-32-characters-long")
 
 import maiin
+import httpx
 import models
 from database import engine
 from fastapi.testclient import TestClient
@@ -27,7 +28,7 @@ def test_webhook_remains_registered_as_public_provider_callback():
     assert "/payments/reference/{reference}/verify" in route_paths
 
 
-def test_api_requires_auth_and_isolates_business_records():
+def test_api_requires_auth_and_isolates_business_records(monkeypatch):
     models.Base.metadata.drop_all(bind=engine)
     models.Base.metadata.create_all(bind=engine)
 
@@ -129,6 +130,82 @@ def test_api_requires_auth_and_isolates_business_records():
         depletion = client.get("/analytics/inventory/depletion-forecast", headers=first_headers)
         assert depletion.status_code == 200
         assert depletion.json()["status"] == "insufficient_data"
+
+        customer = client.post("/customers", json={
+            "full_name": "Payment Test Customer",
+            "email": "payment-customer@example.com",
+        }, headers=first_headers)
+        assert customer.status_code == 201, customer.text
+        order = client.post("/orders", json={"customer_id": customer.json()["id"]}, headers=first_headers)
+        assert order.status_code == 201, order.text
+        order_id = order.json()["id"]
+        order_item = client.post(
+            f"/orders/{order_id}/items",
+            json={"product_id": product_id, "quantity": 2},
+            headers=first_headers,
+        )
+        assert order_item.status_code == 201, order_item.text
+        order_item_id = order_item.json()["id"]
+
+        monkeypatch.setattr(maiin, "PAYSTACK_SECRET_KEY", "sk_test_unit_test_secret")
+        def simulate_paystack_timeout(*args, **kwargs):
+            raise httpx.TimeoutException("simulated network timeout")
+        monkeypatch.setattr(maiin.httpx, "post", simulate_paystack_timeout)
+
+        initialized = client.post(
+            "/payments/initialize",
+            json={"order_id": order_id},
+            headers=first_headers,
+        )
+        assert initialized.status_code == 504, initialized.text
+        payment_reference = initialized.json()["detail"]["reference"]
+
+        pending_payments = client.get("/payments", headers=first_headers)
+        assert any(item["reference"] == payment_reference and item["status"] == "pending"
+                   for item in pending_payments.json())
+
+        blocked_item_update = client.patch(
+            f"/orders/{order_id}/items/{order_item_id}",
+            json={"quantity": 1},
+            headers=first_headers,
+        )
+        assert blocked_item_update.status_code == 409
+        blocked_cancel = client.patch(
+            f"/orders/{order_id}/status",
+            json={"status": "cancelled"},
+            headers=first_headers,
+        )
+        assert blocked_cancel.status_code == 409
+
+        def simulate_paystack_verify(*args, **kwargs):
+            return httpx.Response(200, json={
+                "status": True,
+                "data": {
+                    "reference": payment_reference,
+                    "status": "success",
+                    "amount": 5000,
+                    "currency": "NGN",
+                },
+            })
+        monkeypatch.setattr(maiin.httpx, "get", simulate_paystack_verify)
+
+        verified = client.post(
+            f"/payments/reference/{payment_reference}/verify",
+            headers=first_headers,
+        )
+        assert verified.status_code == 200, verified.text
+        assert verified.json()["status"] == "success"
+
+        order_detail = client.get(f"/orders/{order_id}", headers=first_headers)
+        assert order_detail.status_code == 200
+        assert order_detail.json()["payment_status"] == "paid"
+
+        processed = client.patch(
+            f"/orders/{order_id}/status",
+            json={"status": "processing"},
+            headers=first_headers,
+        )
+        assert processed.status_code == 200, processed.text
 
         deactivated = client.delete(
             f"/auth/members/{staff_membership['membership_id']}",
