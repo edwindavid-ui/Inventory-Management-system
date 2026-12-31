@@ -19,6 +19,20 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: inventory_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d inventory_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -68,7 +82,8 @@ jobs:
           worker_pid=$!
           trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 45); do
-            if curl --silent --show-error --fail http://127.0.0.1:8787/health; then
+            if curl --silent --show-error --fail http://127.0.0.1:8787/health >/dev/null \
+              && curl --silent --show-error --fail http://127.0.0.1:8787/ready; then
               exit 0
             fi
             sleep 1
