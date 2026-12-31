@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "inventory-management-api",
+  "main": "cloudflare_worker.py",
+  "compatibility_date": "2026-12-31",
+  "compatibility_flags": ["python_workers"],
+  "workers_dev": true,
+  "observability": {
+    "enabled": true
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "342919aac3774d91a3810b566e744925"
+    }
+  ],
+  "vars": {
+    "APP_ENV": "staging",
+    "TRUST_PROXY_HEADERS": "true"
+  }
+}
