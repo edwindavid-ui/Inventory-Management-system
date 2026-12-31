@@ -68,7 +68,7 @@ def main() -> None:
             registered = client_a.post("/auth/register", json={
                 "business_name": f"Payment Race {suffix}",
                 "business_slug": f"payment-race-{suffix}",
-                "email": f"payment-race-{suffix}@example.test",
+                "email": f"payment-race-{suffix}@example.com",
                 "password": "postgres-payment-ci-password",
             })
             assert registered.status_code == 201, registered.text
@@ -99,7 +99,7 @@ def main() -> None:
                 "/customers",
                 json={
                     "full_name": f"Race Customer {suffix}",
-                    "email": f"customer-{suffix}@example.test",
+                    "email": f"customer-{suffix}@example.com",
                 },
                 headers=headers,
             )
