@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from decimal import Decimal, ROUND_HALF_UP
 from paystack_security import verify_paystack_signature, verify_legacy_paystack_signature
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from auth_security import decode_access_token
 from tenant_context import set_request_identity, reset_request_identity
 from auth_api import router as auth_router
@@ -40,6 +41,41 @@ else:
 
 app.include_router(auth_router)
 app.include_router(analytics_router)
+
+
+def _authenticate_request_identity(claims):
+    """Load and detach the current membership identity using a short-lived DB session."""
+    auth_db = SessionLocal()
+    try:
+        membership = auth_db.query(models.MembershipModel).filter(
+            models.MembershipModel.user_id == claims["sub"],
+            models.MembershipModel.tenant_id == claims["tenant_id"],
+            models.MembershipModel.is_active.is_(True),
+        ).first()
+        user = auth_db.query(models.UserModel).filter(
+            models.UserModel.id == claims["sub"],
+            models.UserModel.is_active.is_(True),
+        ).first()
+        tenant = auth_db.query(models.TenantModel).filter(
+            models.TenantModel.id == claims["tenant_id"],
+            models.TenantModel.is_active.is_(True),
+        ).first()
+
+        if membership is None or user is None or tenant is None:
+            return {"error": "inactive"}
+
+        # Copy scalar identity values before closing the session. No ORM object
+        # or open database connection is retained while the endpoint executes.
+        identity = {
+            "tenant_id": tenant.id,
+            "user_id": user.id,
+            "role": membership.role,
+        }
+        if membership.role != claims["role"]:
+            return {"error": "role_changed"}
+        return identity
+    finally:
+        auth_db.close()
 
 
 @app.middleware("http")
@@ -100,75 +136,62 @@ async def tenant_authentication_middleware(request: Request, call_next):
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    auth_db = SessionLocal()
-    try:
-        membership = auth_db.query(models.MembershipModel).filter(
-            models.MembershipModel.user_id == claims["sub"],
-            models.MembershipModel.tenant_id == claims["tenant_id"],
-            models.MembershipModel.is_active.is_(True),
-        ).first()
-        user = auth_db.query(models.UserModel).filter(
-            models.UserModel.id == claims["sub"],
-            models.UserModel.is_active.is_(True),
-        ).first()
-        tenant = auth_db.query(models.TenantModel).filter(
-            models.TenantModel.id == claims["tenant_id"],
-            models.TenantModel.is_active.is_(True),
-        ).first()
-
-        if membership is None or user is None or tenant is None:
-            return JSONResponse(
-                status_code=401,
-                content={"detail": "Account, membership, or business access is inactive"},
-            )
-        if membership.role != claims["role"]:
-            return JSONResponse(
-                status_code=401,
-                content={"detail": "Your role changed; sign in again"},
-            )
-
-        # Conservative role policy: staff can read and create orders/payments;
-        # managers can perform operational writes but cannot delete records.
-        method = request.method.upper()
-        path = request.url.path
-        role = membership.role
-        if role == "staff" and method not in {"GET", "HEAD"}:
-            allowed_staff_write = (
-                (path == "/orders" and method == "POST")
-                or (path.endswith("/items") and path.startswith("/orders/") and method == "POST")
-                or (path == "/payments/initialize" and method == "POST")
-            )
-            if not allowed_staff_write:
-                return JSONResponse(status_code=403, content={"detail": "Insufficient role permissions"})
-        if role == "manager" and method == "DELETE":
-            return JSONResponse(status_code=403, content={"detail": "Managers cannot delete records"})
-
-        identity_tokens = set_request_identity(
-            tenant_id=tenant.id,
-            user_id=user.id,
-            role=membership.role,
+    # SQLAlchemy is synchronous in this application. Run membership lookups
+    # off the event loop, and close their session before entering the endpoint.
+    identity = await run_in_threadpool(_authenticate_request_identity, claims)
+    if identity.get("error") == "inactive":
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Account, membership, or business access is inactive"},
         )
-        request.state.tenant_id = tenant.id
-        request.state.user_id = user.id
-        request.state.role = membership.role
-        try:
-            allowed, retry_after = await enforce_rate_limit(
-                f"rate:{os.getenv('APP_ENV', 'development').lower()}:tenant:{tenant.id}:user:{user.id}",
-                limit=120,
-                window_seconds=60,
+    if identity.get("error") == "role_changed":
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Your role changed; sign in again"},
+        )
+
+    tenant_id = identity["tenant_id"]
+    user_id = identity["user_id"]
+    role = identity["role"]
+
+    # Conservative role policy: staff can read and create orders/payments;
+    # managers can perform operational writes but cannot delete records.
+    method = request.method.upper()
+    if role == "staff" and method not in {"GET", "HEAD"}:
+        allowed_staff_write = (
+            (path == "/orders" and method == "POST")
+            or (path.endswith("/items") and path.startswith("/orders/") and method == "POST")
+            or (path == "/payments/initialize" and method == "POST")
+        )
+        if not allowed_staff_write:
+            return JSONResponse(status_code=403, content={"detail": "Insufficient role permissions"})
+    if role == "manager" and method == "DELETE":
+        return JSONResponse(status_code=403, content={"detail": "Managers cannot delete records"})
+
+    identity_tokens = set_request_identity(
+        tenant_id=tenant_id,
+        user_id=user_id,
+        role=role,
+    )
+    request.state.tenant_id = tenant_id
+    request.state.user_id = user_id
+    request.state.role = role
+    try:
+        allowed, retry_after = await enforce_rate_limit(
+            f"rate:{os.getenv('APP_ENV', 'development').lower()}:tenant:{tenant_id}:user:{user_id}",
+            limit=120,
+            window_seconds=60,
+        )
+        if not allowed:
+            status = 503 if os.getenv("APP_ENV", "development").lower() == "production" and not os.getenv("REDIS_URL") else 429
+            return JSONResponse(
+                status_code=status,
+                content={"detail": "Rate limit service unavailable" if status == 503 else "Too many requests"},
+                headers={"Retry-After": str(retry_after)},
             )
-            if not allowed:
-                status = 503 if os.getenv("APP_ENV", "development").lower() == "production" and not os.getenv("REDIS_URL") else 429
-                return JSONResponse(
-                    status_code=status,
-                    content={"detail": "Rate limit service unavailable" if status == 503 else "Too many requests"},
-                    headers={"Retry-After": str(retry_after)},
-                )
-            return await call_next(request)
-        finally:
-            reset_request_identity(identity_tokens)
+        return await call_next(request)
     finally:
-        auth_db.close()
+        reset_request_identity(identity_tokens)
 
 
 # Register CORS after the authentication middleware so CORS headers are present
