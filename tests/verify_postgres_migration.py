@@ -1,0 +1,55 @@
+"""Verify the initial tenant migration against the PostgreSQL CI fixture."""
+import os
+
+from sqlalchemy import create_engine, text
+
+
+def main() -> None:
+    url = os.environ["DATABASE_URL"]
+    engine = create_engine(url, pool_pre_ping=True)
+    with engine.begin() as connection:
+        tenant = connection.execute(
+            text("SELECT id, slug FROM tenants WHERE slug = 'legacy-business'")
+        ).one()
+        tenant_id = tenant.id
+        assert tenant_id > 0
+
+        for table in (
+            "products", "categories", "suppliers", "customers",
+            "orders", "order_items", "payment_transactions",
+        ):
+            count = connection.execute(
+                text(f"SELECT COUNT(*) FROM {table} WHERE tenant_id = :tenant_id"),
+                {"tenant_id": tenant_id},
+            ).scalar_one()
+            assert count > 0, f"Legacy rows were not assigned to {table}"
+
+        opening = connection.execute(
+            text(
+                "SELECT quantity_change FROM stock_movements "
+                "WHERE product_id = 1 AND movement_type = 'migration_opening_balance'"
+            )
+        ).scalar_one()
+        assert opening == 12
+
+        assert connection.execute(
+            text("SELECT COUNT(*) FROM business_subscriptions")
+        ).scalar_one() == 0
+        assert connection.execute(
+            text("SELECT COUNT(*) FROM business_subscription_payments")
+        ).scalar_one() == 0
+
+        next_tenant_id = connection.execute(
+            text(
+                "INSERT INTO tenants (name, slug, is_active) "
+                "VALUES ('Sequence Check', 'sequence-check', TRUE) RETURNING id"
+            )
+        ).scalar_one()
+        assert next_tenant_id != tenant_id, "Tenant identity sequence was not advanced"
+
+    engine.dispose()
+    print("PostgreSQL tenant migration and legacy data backfill verified.")
+
+
+if __name__ == "__main__":
+    main()
