@@ -18,12 +18,11 @@ class HyperdriveASGIMiddleware:
             try:
                 configure_hyperdrive(binding)
             except Exception:
-                from workers import Response
+                from starlette.responses import PlainTextResponse
 
-                response = Response(
+                response = PlainTextResponse(
                     "Database binding is not configured",
-                    status=503,
-                    headers={"content-type": "text/plain; charset=utf-8"},
+                    status_code=503,
                 )
                 await response(scope, receive, send)
                 return
