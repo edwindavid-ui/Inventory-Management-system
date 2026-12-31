@@ -76,7 +76,7 @@ def verify_paystack_signature(
 
     return False
 
-app = Fastapi
+app = FastAPI()
 def get_db():
     db = SessionLocal()
     try:
@@ -451,14 +451,10 @@ def update_order_item(
 ):
     order = db.query(models.OrderModel).filter(
         models.OrderModel.id == order_id
-    ).first()
+    ).with_for_update().first()
 
     if order is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Order not found"
-        )
-
+        raise HTTPException(status_code=404, detail="Order not found")
     if order.status != "pending":
         raise HTTPException(
             status_code=400,
@@ -468,213 +464,132 @@ def update_order_item(
     order_item = db.query(models.OrderItemModel).filter(
         models.OrderItemModel.id == item_id,
         models.OrderItemModel.order_id == order_id
-    ).first()
+    ).with_for_update().first()
 
     if order_item is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Order item not found"
-        )
+        raise HTTPException(status_code=404, detail="Order item not found")
 
     difference = update.quantity - order_item.quantity
+    try:
+        if difference > 0:
+            stock_updated = db.query(models.ProductModel).filter(
+                models.ProductModel.id == order_item.product_id,
+                models.ProductModel.quantity >= difference
+            ).update(
+                {
+                    models.ProductModel.quantity:
+                    models.ProductModel.quantity - difference
+                },
+                synchronize_session=False
+            )
+            if stock_updated != 1:
+                raise HTTPException(status_code=400, detail="Insufficient stock")
+        elif difference < 0:
+            db.query(models.ProductModel).filter(
+                models.ProductModel.id == order_item.product_id
+            ).update(
+                {
+                    models.ProductModel.quantity:
+                    models.ProductModel.quantity + abs(difference)
+                },
+                synchronize_session=False
+            )
+
+        order_item.quantity = update.quantity
+        db.commit()
+        db.refresh(order_item)
+        return order_item
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Failed to update order item")
 
 
-    if difference > 0:
-        stock_updated = db.query(models.ProductModel).filter(
-            models.ProductModel.id == order_item.product_id,
-            models.ProductModel.quantity >= difference
-        ).update(
-            {
-                models.ProductModel.quantity:
-                models.ProductModel.quantity - difference
-            },
-            synchronize_session=False
-        )
-
-        if stock_updated == 0:
-            db.rollback()
-            raise HTTPException(
-                status_code=400,
-                detail="Insufficient stock"
-        )
-
-    elif difference < 0:
-        product = db.query(models.ProductModel).filter(
-            models.ProductModel.id == order_item.product_id
-        ).first()
-
-        product.quantity += abs(difference)
-    
 @app.patch("/orders/{order_id}/status")
 def update_order_status(
     order_id: int,
     update: OrderStatusUpdate,
     db: Session = Depends(get_db)
 ):
-    allowed_statuses = [
-        "pending",
-        "processing",
-        "shipped",
-        "delivered",
-        "cancelled"
-    ]
-
+    allowed_transitions = {
+        "pending": ["processing", "cancelled"],
+        "processing": ["shipped", "cancelled"],
+        "shipped": ["delivered"],
+        "delivered": [],
+        "cancelled": []
+    }
     new_status = update.status.strip().lower()
-
-    if new_status not in allowed_statuses:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid order status"
-        )
-
     order = db.query(models.OrderModel).filter(
         models.OrderModel.id == order_id
-    ).first()
+    ).with_for_update().first()
 
     if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if new_status not in allowed_transitions.get(order.status, []):
         raise HTTPException(
-            status_code=404,
-            detail="Order not found"
+            status_code=400,
+            detail=f"Cannot change order from {order.status} to {new_status}"
         )
-        
-    allowed_transitions = {
-    "pending": ["processing", "cancelled"],
-    "processing": ["shipped", "cancelled"],
-    "shipped": ["delivered"],
-    "delivered": [],
-    "cancelled": []
-}
-
-    if new_status not in allowed_transitions[order.status]:
-       raise HTTPException(
-        status_code=400,
-        detail=f"Cannot change order from {order.status} to {new_status}"
-    )
 
     if new_status == "processing":
-        order_items = db.query(models.OrderItemModel).filter(
+        if order.payment_status != "paid":
+            raise HTTPException(
+                status_code=400,
+                detail="An order must be paid before processing"
+            )
+        has_items = db.query(models.OrderItemModel.id).filter(
             models.OrderItemModel.order_id == order_id
         ).first()
-
-        if order_items is None:
+        if has_items is None:
             raise HTTPException(
                 status_code=400,
                 detail="Cannot process an empty order"
             )
-       
-    if new_status == "cancelled":
-        items = db.query(models.OrderItemModel).filter(
-            models.OrderItemModel.order_id == order_id
-        ).all()
 
-        for item in items:
-            product = db.query(models.ProductModel).filter(
-                models.ProductModel.id == item.product_id
-            ).first()
+    try:
+        if new_status == "cancelled":
+            items = db.query(models.OrderItemModel).filter(
+                models.OrderItemModel.order_id == order_id
+            ).all()
+            for item in items:
+                db.query(models.ProductModel).filter(
+                    models.ProductModel.id == item.product_id
+                ).update(
+                    {
+                        models.ProductModel.quantity:
+                        models.ProductModel.quantity + item.quantity
+                    },
+                    synchronize_session=False
+                )
 
-            if product is not None:
-                product.quantity += item.quantity
-                order.status = new_status
-
-    db.commit()
-    db.refresh(order)
-
-    return order
-
-@app.patch("/orders/{order_id}/payment")
-def update_payment_status(
-    order_id: int,
-    update: PaymentStatusUpdate,
-    db: Session = Depends(get_db)
-):
-    order = db.query(models.OrderModel).filter(
-        models.OrderModel.id == order_id
-    ).first()
-
-    if order is None:
+        order.status = new_status
+        db.commit()
+        db.refresh(order)
+        return order
+    except Exception:
+        db.rollback()
         raise HTTPException(
-            status_code=404,
-            detail="Order not found"
+            status_code=500,
+            detail="Failed to update order status"
         )
 
-    if order.status == "cancelled":
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot update payment for a cancelled order"
-        )
 
-    allowed_transitions = {
-        "unpaid": ["paid", "failed"],
-        "failed": ["unpaid"],
-        "paid": ["refunded"],
-        "refunded": []
-    }
-
-    if update.payment_status not in allowed_transitions[order.payment_status]:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Cannot change payment from {order.payment_status} to {update.payment_status}"
-        )
-    
-    order.payment_status = update.payment_status
-
-    db.commit()
-    db.refresh(order)
-
-    return order
-
-@app.post("/payments", status_code=201)
-def create_payment_transaction(
-    payment: PaymentTransactionCreate,
-    db: Session = Depends(get_db)
-):
-    order = db.query(models.OrderModel).filter(
-        models.OrderModel.id == payment.order_id
-    ).first()
-
-    if order is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Order not found"
-        )
-
-    if order.status == "cancelled":
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot pay for a cancelled order"
-        )
-
-    if order.payment_status == "paid":
-        raise HTTPException(
-            status_code=400,
-            detail="Order has already been paid"
-        )
-
-    existing_transaction = db.query(
-        models.PaymentTransactionModel
-    ).filter(
-        models.PaymentTransactionModel.reference == payment.reference
-    ).first()
-
-    if existing_transaction:
-        raise HTTPException(
-            status_code=400,
-            detail="Payment reference already exists"
-        )
-
-    transaction = models.PaymentTransactionModel(
-        order_id=payment.order_id,
-        reference=payment.reference,
-        amount=payment.amount,
-        provider=payment.provider,
-        status="pending"
+@app.patch("/orders/{order_id}/payment", include_in_schema=False)
+def reject_client_payment_status_changes():
+    raise HTTPException(
+        status_code=410,
+        detail="Payment status is controlled exclusively by verified payment-provider webhooks"
     )
 
-    db.add(transaction)
-    db.commit()
-    db.refresh(transaction)
 
-    return transaction
+@app.post("/payments", status_code=410, include_in_schema=False)
+def reject_client_created_payment_transactions():
+    raise HTTPException(
+        status_code=410,
+        detail="Payment transactions can only be created by the verified Paystack initialization flow"
+    )
 
 
 @app.post("/payments/initialize")
