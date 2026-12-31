@@ -51,6 +51,9 @@ jobs:
       - name: Compile Python modules
         run: python -m compileall -q .
 
+      - name: Build hardened Docker image
+        run: docker build --tag inventory-management-backend:ci .
+
       - name: Rehearse PostgreSQL tenant migration and rollback
         env:
           DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/inventory_test
