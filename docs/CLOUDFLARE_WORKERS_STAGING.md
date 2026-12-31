@@ -6,7 +6,7 @@
 - Application entrypoint: `src/cloudflare_worker.py`, wrapping the existing FastAPI app in `src/maiin.py`.
 - Database: Neon PostgreSQL staging branch through Cloudflare Hyperdrive.
 - Hyperdrive binding: `HYPERDRIVE`, config ID `342919aac3774d91a3810b566e744925`.
-- Database driver: `pg8000` through SQLAlchemy. The Worker-side SQLAlchemy engine uses `NullPool`; Hyperdrive owns upstream connection pooling.
+- Database driver: `pg8000` through SQLAlchemy. The Worker-side SQLAlchemy engine uses `NullPool`; Hyperdrive owns upstream connection pooling. An `asyncio.Lock` serializes synchronous SQLAlchemy requests per Worker isolate, as required by the Python Workers socket runtime.
 - Hyperdrive SQL caching is disabled so inventory writes, payment state and tenant-scoped reads are not served stale.
 - The Hyperdrive origin uses the Neon direct (non-pooler) endpoint because Hyperdrive already pools connections.
 

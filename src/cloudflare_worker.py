@@ -1,4 +1,5 @@
 """Cloudflare Python Worker entrypoint for the existing FastAPI application."""
+import asyncio
 import os
 
 from workers import asgi, env
@@ -30,8 +31,11 @@ from database import configure_hyperdrive
 from maiin import app
 
 
+_database_operation_lock = asyncio.Lock()
+
+
 class HyperdriveASGIMiddleware:
-    """Initialize the request isolate's SQLAlchemy engine from its Hyperdrive binding."""
+    """Initialize Hyperdrive and serialize sync SQLAlchemy work per isolate."""
 
     def __init__(self, application):
         self.application = application
@@ -51,6 +55,12 @@ class HyperdriveASGIMiddleware:
                 )
                 await response(scope, receive, send)
                 return
+
+            # Python Workers use async socket bridging for synchronous DB drivers.
+            # Serialize synchronous SQLAlchemy requests within this isolate.
+            async with _database_operation_lock:
+                await self.application(scope, receive, send)
+            return
 
         await self.application(scope, receive, send)
 
