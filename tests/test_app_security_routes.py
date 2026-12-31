@@ -7,7 +7,7 @@ import maiin
 
 
 def test_authentication_routes_are_registered():
-    route_paths = {route.path for route in maiin.app.routes}
+    route_paths = set(maiin.app.openapi()["paths"].keys())
     assert "/auth/register" in route_paths
     assert "/auth/login" in route_paths
     assert "/auth/refresh" in route_paths
