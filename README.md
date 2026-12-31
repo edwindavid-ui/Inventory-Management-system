@@ -34,9 +34,10 @@ A FastAPI and PostgreSQL backend for inventory, orders, Paystack customer paymen
 
 4. Apply database migrations:
 
-   ```bash
-   python create_tables.py
-   ```
+   - **Existing pre-SaaS database:** back it up, then run `python create_tables.py`.
+   - **Brand-new empty database:** first create the legacy inventory tables with `psql "$DATABASE_URL" -f database/legacy_schema.sql`, then run `python create_tables.py`.
+
+   The bootstrap SQL is only for an empty database. Do not run it against an existing installation.
 
 5. Start the API:
 
