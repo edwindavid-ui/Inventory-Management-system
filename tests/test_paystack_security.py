@@ -1,6 +1,6 @@
 import hashlib
 import hmac
-from paystack_security import verify_paystack_signature
+from paystack_security import verify_paystack_signature, verify_legacy_paystack_signature
 
 def make_header(payload, secret, timestamp, key_id="whk_test"):
     message = str(timestamp).encode("ascii") + b"." + payload
@@ -34,3 +34,14 @@ def test_rejects_malformed_or_missing_configuration():
     assert not verify_paystack_signature(b"{}", "", "secret", now=100)
     assert not verify_paystack_signature(b"{}", "t=100,v1=whk:x", None, now=100)
     assert not verify_paystack_signature(b"{}", "t=bad,v1=whk:" + ("0" * 128), "secret", now=100)
+
+
+
+def test_legacy_x_paystack_signature_is_verified_during_migration():
+    payload = b'{"event":"charge.success","data":{"amount":100}}'
+    secret = "sk_test_legacy_secret"
+    signature = hmac.new(secret.encode(), payload, hashlib.sha512).hexdigest()
+    assert verify_legacy_paystack_signature(payload, signature, secret)
+    assert not verify_legacy_paystack_signature(payload + b" ", signature, secret)
+    assert not verify_legacy_paystack_signature(payload, "not-a-signature", secret)
+    assert not verify_legacy_paystack_signature(payload, signature, None)
