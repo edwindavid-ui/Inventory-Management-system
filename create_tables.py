@@ -1,6 +1,18 @@
-from database import Base, engine
-import models
+"""Apply versioned database migrations.
 
-Base.metadata.create_all(bind=engine)
+This compatibility entry point intentionally uses Alembic rather than
+Base.metadata.create_all(), which cannot safely alter existing production
+tables or backfill tenant ownership.
+"""
+from alembic import command
+from alembic.config import Config
 
-print("Database tables created successfully!")
+
+def main() -> None:
+    config = Config("alembic.ini")
+    command.upgrade(config, "head")
+    print("Database migrations applied successfully.")
+
+
+if __name__ == "__main__":
+    main()
