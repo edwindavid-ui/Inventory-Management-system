@@ -545,21 +545,41 @@ def sales_forecast(
 
     daily_average = mean(daily_values)
     daily_deviation = stdev(daily_values) if len(daily_values) > 1 else 0.0
-    margin = 1.96 * daily_deviation
+    weekday_values = defaultdict(list)
+    for offset, value in enumerate(daily_values):
+        historical_date = start_date + timedelta(days=offset)
+        weekday_values[historical_date.weekday()].append(value)
+
+    use_weekday_pattern = (
+        history_days >= 28
+        and all(len(weekday_values[weekday]) >= 3 for weekday in range(7))
+    )
     forecast = []
     for offset in range(1, horizon_days + 1):
         forecast_date = today + timedelta(days=offset)
+        sample = (
+            weekday_values[forecast_date.weekday()]
+            if use_weekday_pattern else daily_values
+        )
+        expected = mean(sample) if sample else daily_average
+        deviation = stdev(sample) if len(sample) > 1 else daily_deviation
+        margin = 1.96 * deviation
         forecast.append({
             "date": forecast_date.isoformat(),
-            "expected_revenue": round(daily_average, 2),
-            "lower_estimate": round(max(0.0, daily_average - margin), 2),
-            "upper_estimate": round(daily_average + margin, 2),
+            "expected_revenue": round(expected, 2),
+            "lower_estimate": round(max(0.0, expected - margin), 2),
+            "upper_estimate": round(expected + margin, 2),
         })
 
     confidence = "low" if active_days < 14 else "moderate"
+    method = (
+        "weekday seasonal average with historical variability band"
+        if use_weekday_pattern
+        else "historical daily mean with a wide variability band"
+    )
     return {
         "status": "directional_estimate",
-        "method": "historical daily mean with a wide variability band",
+        "method": method,
         "confidence": confidence,
         "history_days": history_days,
         "active_sales_days": active_days,
