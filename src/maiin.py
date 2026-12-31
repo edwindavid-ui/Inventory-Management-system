@@ -19,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from decimal import Decimal, ROUND_HALF_UP
 from paystack_security import verify_paystack_signature, verify_legacy_paystack_signature
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from auth_security import decode_access_token
 from tenant_context import set_request_identity, reset_request_identity
 from auth_api import router as auth_router
@@ -140,7 +141,12 @@ async def tenant_authentication_middleware(request: Request, call_next):
 
     # SQLAlchemy is synchronous in this application. Run membership lookups
     # off the event loop, and close their session before entering the endpoint.
-    identity = _authenticate_request_identity(claims)
+    if os.getenv("CLOUDFLARE_WORKERS") == "1":
+        # Cloudflare Python Workers are single-threaded; keep the synchronous
+        # Hyperdrive lookup on the current isolate instead of starting a thread.
+        identity = _authenticate_request_identity(claims)
+    else:
+        identity = await run_in_threadpool(_authenticate_request_identity, claims)
     if identity.get("error") == "inactive":
         return JSONResponse(
             status_code=401,
