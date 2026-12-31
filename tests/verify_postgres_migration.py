@@ -1,5 +1,14 @@
 """Verify the initial tenant migration against the PostgreSQL CI fixture."""
 import os
+import sys
+from pathlib import Path
+
+# Running this file as `python tests/verify_postgres_migration.py` puts the
+# tests directory, not the repository root, on sys.path. Add the project root
+# so imports of database, models and tenant_context resolve consistently.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
