@@ -52,21 +52,27 @@ def main() -> None:
         ).scalar_one()
         assert next_tenant_id != tenant_id, "Tenant identity sequence was not advanced"
 
-        # Same category/customer/supplier identifiers can exist in another tenant.
-        connection.execute(
-            text("INSERT INTO categories (name, tenant_id) VALUES ('Legacy General', :tenant_id)"),
-            {"tenant_id": next_tenant_id},
-        )
-        connection.execute(
-            text("INSERT INTO suppliers (name, email, phone, tenant_id) VALUES "
-                 "('Second Supplier', 'supplier@example.test', '08000000002', :tenant_id)"),
-            {"tenant_id": next_tenant_id},
-        )
-        connection.execute(
-            text("INSERT INTO customers (full_name, email, tenant_id) VALUES "
-                 "('Second Customer', 'customer@example.test', :tenant_id)"),
-            {"tenant_id": next_tenant_id},
-        )
+        # Same category/customer/supplier identifiers are allowed in a different
+        # tenant. Use savepoints so the rollback rehearsal retains legacy data.
+        for statement, params in (
+            (
+                "INSERT INTO categories (name, tenant_id) VALUES ('Legacy General', :tenant_id)",
+                {"tenant_id": next_tenant_id},
+            ),
+            (
+                "INSERT INTO suppliers (name, email, phone, tenant_id) VALUES "
+                "('Second Supplier', 'supplier@example.test', '08000000002', :tenant_id)",
+                {"tenant_id": next_tenant_id},
+            ),
+            (
+                "INSERT INTO customers (full_name, email, tenant_id) VALUES "
+                "('Second Customer', 'customer@example.test', :tenant_id)",
+                {"tenant_id": next_tenant_id},
+            ),
+        ):
+            with connection.begin_nested() as savepoint:
+                connection.execute(text(statement), params)
+                savepoint.rollback()
 
         # The unique order-line constraint must reject a duplicate product line.
         duplicate_rejected = False
