@@ -17,6 +17,7 @@ This work is being built on `feat/secure-multitenant-saas-upgrade`. The draft pu
 - Added separate business-subscription and subscription-payment tables; these are distinct from customer order-payment transactions. The `BUSINESS_BILLING_ENABLED` feature gate defaults to false and blocks subscription operations while disabled.
 - Added opaque refresh tokens; only SHA-256 hashes are stored. Refresh tokens rotate on use, and reuse of a rotated token revokes the user's active sessions for that business.
 - Added logout/revocation and a one-time legacy-business claim route protected by `LEGACY_TENANT_CLAIM_SECRET`.
+- Added owner/admin member listing, member creation, role changes, and deactivation endpoints. Admins cannot appoint or deactivate other admins; staff have restricted write permissions.
 - Protected API routes with bearer-token authentication and re-check the active user, tenant, and membership on each request.
 - Derive tenant identity from the verified membership, never from request body or URL input.
 - Added ORM-level tenant query filters and write-time ownership enforcement. This applies tenant scoping to the existing inventory/order/report endpoints without trusting each handler to remember the filter.
@@ -46,6 +47,7 @@ This work is being built on `feat/secure-multitenant-saas-upgrade`. The draft pu
 5. Call `POST /auth/claim-legacy` once with that secret, the desired owner email/password, and the business display name. The route refuses a second owner claim. Remove/rotate the claim secret after successful ownership setup.
 6. New businesses use `POST /auth/register`; sign-in uses `POST /auth/login` with email, password, and business slug.
 7. Send the access token as `Authorization: Bearer <access_token>`. Store refresh tokens securely on the client and rotate them only through `POST /auth/refresh`.
+8. Owners/admins manage memberships through `GET/POST /auth/members`, `PATCH /auth/members/{membership_id}`, and `DELETE /auth/members/{membership_id}`.
 
 Required secrets/configuration:
 - `DATABASE_URL`
