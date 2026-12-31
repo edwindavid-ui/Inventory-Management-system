@@ -31,13 +31,15 @@ def _client_or_none() -> Redis | None:
 
 
 def _version(client: Redis, tenant_id: int) -> str:
-    return client.get(f"analytics:tenant:{tenant_id}:version") or "0"
+    environment = os.getenv("APP_ENV", "development").lower()
+    return client.get(f"analytics:{environment}:tenant:{tenant_id}:version") or "0"
 
 
 def _key(namespace: str, tenant_id: int, version: str, params: dict[str, Any]) -> str:
     canonical = json.dumps(params, sort_keys=True, separators=(",", ":"), default=str)
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-    return f"analytics:tenant:{tenant_id}:v{version}:{namespace}:{digest}"
+    environment = os.getenv("APP_ENV", "development").lower()
+    return f"analytics:{environment}:tenant:{tenant_id}:v{version}:{namespace}:{digest}"
 
 
 def get_cached_analytics(namespace: str, tenant_id: int | None, params: dict[str, Any]):
@@ -82,6 +84,7 @@ def invalidate_tenant_analytics(tenant_id: int | None) -> None:
     if client is None:
         return
     try:
-        client.incr(f"analytics:tenant:{tenant_id}:version")
+        environment = os.getenv("APP_ENV", "development").lower()
+        client.incr(f"analytics:{environment}:tenant:{tenant_id}:version")
     except RedisError:
         return
