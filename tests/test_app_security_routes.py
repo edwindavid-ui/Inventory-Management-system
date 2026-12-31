@@ -42,6 +42,23 @@ def test_api_requires_auth_and_isolates_business_records():
         first_token = first.json()["access_token"]
         first_headers = {"Authorization": f"Bearer {first_token}"}
 
+        initial_refresh = first.json()["refresh_token"]
+        rotated = client.post("/auth/refresh", json={"refresh_token": initial_refresh})
+        assert rotated.status_code == 200, rotated.text
+        rotated_refresh = rotated.json()["refresh_token"]
+
+        replay = client.post("/auth/refresh", json={"refresh_token": initial_refresh})
+        assert replay.status_code == 401
+        revoked = client.post("/auth/refresh", json={"refresh_token": rotated_refresh})
+        assert revoked.status_code == 401
+
+        login = client.post("/auth/login", json={
+            "email": "owner1@example.com",
+            "password": "first-business-secure-password",
+            "business_slug": "first-test-business",
+        })
+        assert login.status_code == 200, login.text
+
         created = client.post(
             "/categories",
             json={"name": "General"},
