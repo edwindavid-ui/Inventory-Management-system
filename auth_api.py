@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 import models
 from auth_security import (
+    ACCESS_TOKEN_MINUTES,
     create_access_token,
     create_refresh_token,
     decode_access_token,
@@ -79,7 +80,7 @@ def _issue_token_pair(db: Session, user: models.UserModel, tenant: models.Tenant
     return {
         "access_token": access_token,
         "token_type": "bearer",
-        "expires_in": 900,
+        "expires_in": ACCESS_TOKEN_MINUTES * 60,
         "refresh_token": raw_refresh,
         "refresh_expires_at": expires_at.isoformat(),
         "tenant": {"id": tenant.id, "name": tenant.name, "slug": tenant.slug},
@@ -219,7 +220,7 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_auth_db)):
     return {
         "access_token": access,
         "token_type": "bearer",
-        "expires_in": 900,
+        "expires_in": ACCESS_TOKEN_MINUTES * 60,
         "refresh_token": raw_new,
         "refresh_expires_at": new_expiry.isoformat(),
     }
