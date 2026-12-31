@@ -4,7 +4,7 @@ The tenant ID is populated only after the bearer token has been checked against
 an active user, membership, and tenant. Never set it from request data.
 """
 from contextvars import ContextVar
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.orm import Session, with_loader_criteria
 
 import models
@@ -52,6 +52,21 @@ def get_current_user_id() -> int | None:
 
 def get_current_role() -> str | None:
     return _current_role.get()
+
+
+@event.listens_for(Session, "after_begin")
+def set_postgres_tenant_context(session, transaction, connection):
+    """Set transaction-local PostgreSQL RLS context on every pooled connection.
+
+    Empty context deliberately fails closed: RLS policies compare tenant_id
+    with NULLIF(current_setting(...), '')::bigint, which matches no rows.
+    SET LOCAL semantics prevent tenant identity leaking across pooled requests.
+    """
+    tenant_id = _current_tenant_id.get()
+    connection.execute(
+        text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+        {"tenant_id": str(tenant_id) if tenant_id is not None else ""},
+    )
 
 
 @event.listens_for(Session, "do_orm_execute")
