@@ -90,8 +90,6 @@ def home():
     return {"message": "Inventory Management API is running"}
 
 from fastapi import FastAPI
-
-app = FastAPI()
 from pydantic import BaseModel, Field
 
 class Product(BaseModel):
