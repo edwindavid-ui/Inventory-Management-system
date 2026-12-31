@@ -5,6 +5,9 @@
   "compatibility_date": "2026-12-31",
   "compatibility_flags": ["python_workers"],
   "workers_dev": true,
+  "secrets": {
+    "required": ["JWT_SECRET_KEY"]
+  },
   "observability": {
     "enabled": true
   },

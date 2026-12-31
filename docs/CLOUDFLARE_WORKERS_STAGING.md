@@ -22,7 +22,7 @@ uv run pywrangler deploy --dry-run
 CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="postgresql://postgres:password@127.0.0.1:5432/inventory_db" uv run pywrangler dev
 ```
 
-The CI build checks the generated Worker bundle against Cloudflare's 64 MiB uncompressed size limit and smoke-tests the `/health` endpoint in the Python Worker runtime. Local `pywrangler dev` needs a local PostgreSQL connection string for Hyperdrive emulation; the environment variable shown above is a local-only setting and must never be used as a deployed database credential.
+The CI build checks the generated Worker bundle against Cloudflare's 64 MiB uncompressed size limit, applies the migrations to an isolated PostgreSQL service, then exercises `/health`, `/ready`, business registration, password hashing/login and an authenticated tenant-scoped `/products` request through the local Hyperdrive emulator. Local `pywrangler dev` needs a local PostgreSQL connection string for Hyperdrive emulation; the environment variable shown above is a local-only setting and must never be used as a deployed database credential.
 
 ## Required staging secrets and variables
 
