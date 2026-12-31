@@ -8,3 +8,15 @@ __pycache__
 .env
 .env.*
 !.env.example
+.venv-workers
+python_modules
+.wrangler
+dist
+tests
+docs
+.dev.vars*
+README.md
+SECURITY_AND_SAAS_ROADMAP.md
+pytest.ini
+pyproject.toml
+.gitignore

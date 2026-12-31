@@ -26,6 +26,15 @@ The CI build checks the generated Worker bundle against Cloudflare's 64 MiB unco
 
 ## Required staging secrets and variables
 
+For automated staging deployment, add these GitHub repository Actions secrets:
+
+- `CLOUDFLARE_API_TOKEN`
+- `CLOUDFLARE_ACCOUNT_ID`
+- `JWT_SECRET_KEY`
+- Optional: `LEGACY_TENANT_CLAIM_SECRET`, `PAYSTACK_SECRET_KEY`, `PAYSTACK_WEBHOOK_SECRET`, `PAYSTACK_WEBHOOK_SECRET_PREVIOUS`, and `CORS_ALLOWED_ORIGINS`.
+
+The Cloudflare API token needs Workers product-level Admin permission for the first creation of this new Worker. Once the Worker exists, future deployments can use an Editor-scoped token for this Worker. Keep the token in GitHub Actions secrets, never in Git.
+
 Set these as Cloudflare Worker secrets before enabling authenticated/payment flows:
 
 - `JWT_SECRET_KEY`: required; at least 32 characters.
