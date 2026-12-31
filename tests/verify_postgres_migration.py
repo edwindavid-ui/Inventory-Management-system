@@ -2,6 +2,11 @@
 import os
 
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
+
+from database import SessionLocal
+import models
+from tenant_context import set_request_identity, reset_request_identity
 
 
 def main() -> None:
@@ -46,6 +51,45 @@ def main() -> None:
             )
         ).scalar_one()
         assert next_tenant_id != tenant_id, "Tenant identity sequence was not advanced"
+
+        # Same category/customer/supplier identifiers can exist in another tenant.
+        connection.execute(
+            text("INSERT INTO categories (name, tenant_id) VALUES ('Legacy General', :tenant_id)"),
+            {"tenant_id": next_tenant_id},
+        )
+        connection.execute(
+            text("INSERT INTO suppliers (name, email, phone, tenant_id) VALUES "
+                 "('Second Supplier', 'supplier@example.test', '08000000002', :tenant_id)"),
+            {"tenant_id": next_tenant_id},
+        )
+        connection.execute(
+            text("INSERT INTO customers (full_name, email, tenant_id) VALUES "
+                 "('Second Customer', 'customer@example.test', :tenant_id)"),
+            {"tenant_id": next_tenant_id},
+        )
+
+        # The unique order-line constraint must reject a duplicate product line.
+        try:
+            connection.execute(
+                text(
+                    "INSERT INTO order_items (order_id, product_id, quantity, unit_price, tenant_id) "
+                    "VALUES (1, 1, 1, 2500.00, :tenant_id)"
+                ),
+                {"tenant_id": tenant_id},
+            )
+        except IntegrityError:
+            pass
+        else:
+            raise AssertionError("Duplicate order product line was not rejected")
+
+    db = SessionLocal()
+    tokens = set_request_identity(tenant_id=next_tenant_id, user_id=999, role="owner")
+    try:
+        hidden = db.query(models.ProductModel).filter(models.ProductModel.id == 1).first()
+        assert hidden is None, "A different tenant can read the legacy product"
+    finally:
+        reset_request_identity(tokens)
+        db.close()
 
     engine.dispose()
     print("PostgreSQL tenant migration and legacy data backfill verified.")
