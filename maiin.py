@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 from auth_security import decode_access_token
 from tenant_context import set_request_identity, reset_request_identity
 from auth_api import router as auth_router
-from rate_limit import enforce_rate_limit
+from rate_limit import enforce_rate_limit, get_client_ip
 from analytics_api import router as analytics_router
 
 
@@ -55,7 +55,7 @@ async def tenant_authentication_middleware(request: Request, call_next):
     }
     if path in public_limits:
         limit, window = public_limits[path]
-        client_ip = request.client.host if request.client else "unknown"
+        client_ip = get_client_ip(request)
         allowed, retry_after = await enforce_rate_limit(
             f"rate:public:{path}:{client_ip}",
             limit=limit,
