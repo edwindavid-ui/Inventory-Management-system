@@ -206,7 +206,7 @@ class OrderItemModel(Base):
     unit_price = Column(Float, nullable=False)
 
     order = relationship("OrderModel")
-    product = relationship("ProductModel", back_populates="order_items")
+    product = relationship("ProductModel", back_populates="order_items", overlaps="order")
 
 class CustomerModel(Base):
     __tablename__ = "customers"
