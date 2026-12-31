@@ -76,7 +76,7 @@ def verify_paystack_signature(
 
     return False
 
-app = FastAPI()
+app = Fastapi
 def get_db():
     db = SessionLocal()
     try:
@@ -88,8 +88,7 @@ def get_db():
 @app.get("/")
 def home():
     return {"message": "Inventory Management API is running"}
-
-from fastapi import FastAPI
+    
 from pydantic import BaseModel, Field
 
 class Product(BaseModel):
@@ -155,9 +154,6 @@ class PaymentTransactionCreate(BaseModel):
 class PaymentInitializeRequest(BaseModel):
     order_id: int = Field(gt=0)
 
-@app.get("/")
-def home():
-    return {"message": "Inventory Management API is running"}
 
 @app.get("/products")
 def get_products(db: Session = Depends(get_db)):
