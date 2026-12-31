@@ -93,7 +93,7 @@ Owners/admins manage memberships through `/auth/members`. Staff permissions are 
 Customer order payments remain separate from business subscription billing.
 
 - Configure `PAYSTACK_SECRET_KEY` for server-side transaction verification.
-- Prefer the timestamped `Paystack-Signature` header and configure `PAYSTACK_WEBHOOK_SECRET` (`whsec_...`).
+- Prefer the timestamped `Paystack-Signature` header and configure `PAYSTACK_WEBHOOK_SECRET` (`whsec_...`). During secret rotation, set `PAYSTACK_WEBHOOK_SECRET_PREVIOUS` for the overlap window and remove it after the old secret expires.
 - The deprecated `X-Paystack-Signature` is accepted only when the new header is absent during rollout.
 - Use `POST /payments/reference/{reference}/verify` to reconcile an initialization attempt when the network response is uncertain.
 - Never put Paystack secrets in frontend code or commit them.
