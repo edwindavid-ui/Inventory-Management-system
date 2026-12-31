@@ -29,10 +29,16 @@ async def enforce_rate_limit(key: str, *, limit: int, window_seconds: int) -> tu
 
     if client is not None:
         try:
-            count = await client.incr(key)
-            if count == 1:
-                await client.expire(key, window_seconds)
-            ttl = await client.ttl(key)
+            result = await client.eval(
+                "local count = redis.call('INCR', KEYS[1]); "
+                "if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]); end; "
+                "local ttl = redis.call('TTL', KEYS[1]); "
+                "return {count, ttl}",
+                1,
+                key,
+                window_seconds,
+            )
+            count, ttl = int(result[0]), int(result[1])
             return count <= limit, max(1, ttl)
         except RedisError:
             if production:
@@ -45,6 +51,13 @@ async def enforce_rate_limit(key: str, *, limit: int, window_seconds: int) -> tu
     now = time.monotonic()
     cutoff = now - window_seconds
     async with _memory_lock:
+        if len(_memory_hits) > 10000:
+            for stored_key in list(_memory_hits):
+                stored_hits = _memory_hits[stored_key]
+                while stored_hits and stored_hits[0] <= cutoff:
+                    stored_hits.pop(0)
+                if not stored_hits:
+                    _memory_hits.pop(stored_key, None)
         hits = _memory_hits[key]
         while hits and hits[0] <= cutoff:
             hits.pop(0)
