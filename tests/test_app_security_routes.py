@@ -115,6 +115,12 @@ def test_api_requires_auth_and_isolates_business_records():
         assert first_movements.json()["movements"][0]["movement_type"] == "opening_stock"
         assert first_movements.json()["movements"][0]["quantity_change"] == 4
 
+        assert client.get("/analytics/customers/performance", headers=first_headers).status_code == 200
+        assert client.get("/analytics/categories/performance", headers=first_headers).status_code == 200
+        depletion = client.get("/analytics/inventory/depletion-forecast", headers=first_headers)
+        assert depletion.status_code == 200
+        assert depletion.json()["status"] == "insufficient_data"
+
         second = client.post("/auth/register", json={
             "business_name": "Second Test Business",
             "business_slug": "second-test-business",
