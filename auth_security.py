@@ -15,7 +15,7 @@ from typing import Any
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
-_password_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+_password_context = CryptContext(schemes=["argon2", "bcrypt"], deprecated="auto")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_MINUTES = int(os.getenv("ACCESS_TOKEN_MINUTES", "15"))
 REFRESH_TOKEN_DAYS = int(os.getenv("REFRESH_TOKEN_DAYS", "30"))
