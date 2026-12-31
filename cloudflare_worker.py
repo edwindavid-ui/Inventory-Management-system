@@ -12,7 +12,7 @@ class HyperdriveASGIMiddleware:
         self.application = application
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http":
+        if scope["type"] == "http" and scope.get("path") not in {"/", "/health"}:
             env = scope.get("env")
             binding = getattr(env, "HYPERDRIVE", None) if env is not None else None
             try:
