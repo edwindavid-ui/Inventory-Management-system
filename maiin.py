@@ -55,7 +55,7 @@ async def tenant_authentication_middleware(request: Request, call_next):
         limit, window = public_limits[path]
         client_ip = get_client_ip(request)
         allowed, retry_after = await enforce_rate_limit(
-            f"rate:public:{path}:{client_ip}",
+            f"rate:{os.getenv('APP_ENV', 'development').lower()}:public:{path}:{client_ip}",
             limit=limit,
             window_seconds=window,
         )
@@ -141,7 +141,7 @@ async def tenant_authentication_middleware(request: Request, call_next):
         request.state.role = membership.role
         try:
             allowed, retry_after = await enforce_rate_limit(
-                f"rate:tenant:{tenant.id}:user:{user.id}",
+                f"rate:{os.getenv('APP_ENV', 'development').lower()}:tenant:{tenant.id}:user:{user.id}",
                 limit=120,
                 window_seconds=60,
             )
