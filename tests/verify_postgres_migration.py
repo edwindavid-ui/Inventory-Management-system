@@ -37,6 +37,38 @@ def main() -> None:
             {"tenant_id": str(tenant_id)},
         )
 
+        # The public webhook can resolve only a signed payment reference
+        # before setting RLS context; the function returns no payment details.
+        payment_reference = connection.execute(
+            text(
+                "SELECT reference FROM payment_transactions "
+                "WHERE tenant_id = :tenant_id ORDER BY id LIMIT 1"
+            ),
+            {"tenant_id": tenant_id},
+        ).scalar_one()
+        connection.execute(
+            text("SELECT set_config('app.current_tenant_id', '', true)")
+        )
+        webhook_lookup = connection.execute(
+            text(
+                "SELECT payment_id, tenant_id "
+                "FROM public.lookup_payment_webhook_reference(:reference)"
+            ),
+            {"reference": payment_reference},
+        ).one()
+        assert webhook_lookup.tenant_id == tenant_id
+        connection.execute(
+            text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_id)},
+        )
+        assert connection.execute(
+            text(
+                "SELECT COUNT(*) FROM payment_transactions "
+                "WHERE id = :payment_id AND tenant_id = :tenant_id"
+            ),
+            {"payment_id": webhook_lookup.payment_id, "tenant_id": tenant_id},
+        ).scalar_one() == 1
+
         for table in (
             "products", "categories", "suppliers", "customers",
             "orders", "order_items", "payment_transactions",
