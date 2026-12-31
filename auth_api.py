@@ -7,6 +7,7 @@ import os
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
 import models
 from auth_security import (
@@ -132,6 +133,9 @@ def register(payload: RegisterRequest, db: Session = Depends(get_auth_db)):
     except ValueError as exc:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(exc))
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="An account or business with these details already exists")
     except Exception:
         db.rollback()
         raise
@@ -306,6 +310,9 @@ def claim_legacy_business(payload: LegacyClaimRequest, db: Session = Depends(get
     except ValueError as exc:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(exc))
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="An account or business membership with these details already exists")
     except Exception:
         db.rollback()
         raise
@@ -351,43 +358,50 @@ def add_business_member(payload: MemberCreateRequest, db: Session = Depends(get_
         raise HTTPException(status_code=403, detail="Only the business owner can appoint another admin")
 
     email = str(payload.email).strip().lower()
-    user = db.query(models.UserModel).filter(models.UserModel.email == email).first()
-    if user is None:
-        if not payload.password:
-            raise HTTPException(status_code=400, detail="A password is required when creating a new user")
-        user = models.UserModel(
-            email=email,
-            password_hash=hash_password(payload.password),
+    try:
+        user = db.query(models.UserModel).filter(models.UserModel.email == email).first()
+        if user is None:
+            if not payload.password:
+                raise HTTPException(status_code=400, detail="A password is required when creating a new user")
+            user = models.UserModel(
+                email=email,
+                password_hash=hash_password(payload.password),
+                is_active=True,
+            )
+            db.add(user)
+            db.flush()
+        elif payload.password is not None:
+            raise HTTPException(status_code=409, detail="This email already has an account; omit the password to add its membership")
+
+        existing = db.query(models.MembershipModel.id).filter(
+            models.MembershipModel.user_id == user.id,
+            models.MembershipModel.tenant_id == tenant_id,
+        ).first()
+        if existing:
+            raise HTTPException(status_code=409, detail="This user is already a member of the business")
+
+        membership = models.MembershipModel(
+            user_id=user.id,
+            tenant_id=tenant_id,
+            role=payload.role,
             is_active=True,
         )
-        db.add(user)
-        db.flush()
-    elif payload.password is not None:
-        raise HTTPException(status_code=409, detail="This email already has an account; omit the password to add its membership")
-
-    existing = db.query(models.MembershipModel.id).filter(
-        models.MembershipModel.user_id == user.id,
-        models.MembershipModel.tenant_id == tenant_id,
-    ).first()
-    if existing:
-        raise HTTPException(status_code=409, detail="This user is already a member of the business")
-
-    membership = models.MembershipModel(
-        user_id=user.id,
-        tenant_id=tenant_id,
-        role=payload.role,
-        is_active=True,
-    )
-    db.add(membership)
-    db.commit()
-    db.refresh(membership)
-    return {
-        "membership_id": membership.id,
-        "user_id": user.id,
-        "email": user.email,
-        "role": membership.role,
-        "is_active": membership.is_active,
-    }
+        db.add(membership)
+        db.commit()
+        db.refresh(membership)
+        return {
+            "membership_id": membership.id,
+            "user_id": user.id,
+            "email": user.email,
+            "role": membership.role,
+            "is_active": membership.is_active,
+        }
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="The account or business membership was created by another request; refresh and retry")
+    except Exception:
+        db.rollback()
+        raise
 
 
 @router.patch("/members/{membership_id}")
