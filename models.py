@@ -201,7 +201,7 @@ class OrderItemModel(Base):
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
     order_id = Column(Integer, nullable=False)
-    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
+    product_id = Column(Integer, nullable=False)
     quantity = Column(Integer, nullable=False)
     unit_price = Column(Float, nullable=False)
 
@@ -240,11 +240,7 @@ class PaymentTransactionModel(Base):
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
 
-    order_id = Column(
-        Integer,
-        ForeignKey("orders.id"),
-        nullable=False
-    )
+    order_id = Column(Integer, nullable=False)
 
     reference = Column(
         String,
