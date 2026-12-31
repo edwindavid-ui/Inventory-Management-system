@@ -39,6 +39,15 @@ def test_api_requires_auth_and_isolates_business_records(monkeypatch):
     with TestClient(maiin.app) as client:
         assert client.get("/health").status_code == 200
         assert client.get("/ready").status_code == 200
+        preflight = client.options(
+            "/products",
+            headers={
+                "Origin": "http://localhost:3000",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert preflight.status_code == 200
+        assert preflight.headers["access-control-allow-origin"] == "http://localhost:3000"
 
         unauthorized = client.get("/products")
         assert unauthorized.status_code == 401
