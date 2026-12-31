@@ -1187,10 +1187,22 @@ async def paystack_webhook(
     # Resolve the tenant from the signed, high-entropy provider reference
     # through a narrowly scoped SECURITY DEFINER function. Once identified,
     # establish transaction-local RLS context before touching tenant rows.
-    lookup = db.execute(
-        text("SELECT payment_id, tenant_id FROM public.lookup_payment_webhook_reference(:reference)"),
-        {"reference": reference},
-    ).first()
+    if db.get_bind().dialect.name == "postgresql":
+        lookup = db.execute(
+            text("SELECT payment_id, tenant_id FROM public.lookup_payment_webhook_reference(:reference)"),
+            {"reference": reference},
+        ).first()
+    else:
+        # SQLite is used by the lightweight API test suite and does not support
+        # PostgreSQL SECURITY DEFINER functions. Keep the test adapter behavior
+        # equivalent without weakening the production PostgreSQL lookup path.
+        lookup = db.query(
+            models.PaymentTransactionModel.id.label("payment_id"),
+            models.PaymentTransactionModel.tenant_id.label("tenant_id"),
+        ).filter(
+            models.PaymentTransactionModel.reference == reference
+        ).first()
+
     if lookup is None:
         return {"message": "Unknown payment reference"}
 
