@@ -10,6 +10,11 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
+os.environ.setdefault(
+    "JWT_SECRET_KEY",
+    "postgres-payment-ci-secret-00000000000000000000000000000000",
+)
+
 import httpx
 from fastapi.testclient import TestClient
 
