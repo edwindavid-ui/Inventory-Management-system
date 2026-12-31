@@ -65,3 +65,36 @@ def test_order_items_have_tenant_scoped_duplicate_protection():
         if constraint.__class__.__name__ == "UniqueConstraint"
     }
     assert "uq_order_items_tenant_order_product" in unique_names
+
+
+
+def test_tenant_aware_composite_foreign_keys_are_declared_in_metadata():
+    expected = {
+        "products": {
+            "fk_products_tenant_category": (("tenant_id", "category_id"), ("categories.tenant_id", "categories.id")),
+            "fk_products_tenant_supplier": (("tenant_id", "supplier_id"), ("suppliers.tenant_id", "suppliers.id")),
+        },
+        "orders": {
+            "fk_orders_tenant_customer": (("tenant_id", "customer_id"), ("customers.tenant_id", "customers.id")),
+        },
+        "order_items": {
+            "fk_order_items_tenant_order": (("tenant_id", "order_id"), ("orders.tenant_id", "orders.id")),
+            "fk_order_items_tenant_product": (("tenant_id", "product_id"), ("products.tenant_id", "products.id")),
+        },
+        "payment_transactions": {
+            "fk_payment_transactions_tenant_order": (("tenant_id", "order_id"), ("orders.tenant_id", "orders.id")),
+        },
+        "stock_movements": {
+            "fk_stock_movements_tenant_product": (("tenant_id", "product_id"), ("products.tenant_id", "products.id")),
+        },
+        "business_subscription_payments": {
+            "fk_subscription_payments_tenant_subscription": (("tenant_id", "subscription_id"), ("business_subscriptions.tenant_id", "business_subscriptions.id")),
+        },
+    }
+    for table_name, constraints in expected.items():
+        table = models.Base.metadata.tables[table_name]
+        actual = {constraint.name: constraint for constraint in table.foreign_key_constraints}
+        for name, (local_columns, remote_columns) in constraints.items():
+            constraint = actual[name]
+            assert tuple(column.name for column in constraint.columns) == local_columns
+            assert tuple(element.target_fullname for element in constraint.elements) == remote_columns
