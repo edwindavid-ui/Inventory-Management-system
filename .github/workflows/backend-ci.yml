@@ -88,5 +88,7 @@ jobs:
           test -f alembic/versions/20261231_0002_tenant_aware_foreign_keys.py
           test -f alembic/versions/20261231_0003_tenant_row_level_security.py
           test -f alembic/versions/20261231_0004_webhook_rls_lookup.py
+          test -f alembic/versions/20261231_0005_tenant_analytics_indexes.py
+          test -f docs/FRONTEND_API_CONTRACT.md
           test -f tests/test_tenant_schema.py
           test -f Dockerfile
