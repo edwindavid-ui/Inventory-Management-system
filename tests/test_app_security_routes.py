@@ -1,9 +1,13 @@
 import os
 
-os.environ.setdefault("DATABASE_URL", "sqlite://")
+# Keep the integration test isolated from any developer or deployment database.
+os.environ["DATABASE_URL"] = "sqlite:////tmp/inventory_saas_security_tests.db"
 os.environ.setdefault("JWT_SECRET_KEY", "test-secret-that-is-at-least-32-characters-long")
 
 import maiin
+import models
+from database import engine
+from fastapi.testclient import TestClient
 
 
 def test_authentication_routes_are_registered():
@@ -16,5 +20,54 @@ def test_authentication_routes_are_registered():
 
 
 def test_webhook_remains_registered_as_public_provider_callback():
-    route_paths = {route.path for route in maiin.app.routes}
+    route_paths = set(maiin.app.openapi()["paths"].keys())
     assert "/payments/webhook" in route_paths
+
+
+def test_api_requires_auth_and_isolates_business_records():
+    models.Base.metadata.drop_all(bind=engine)
+    models.Base.metadata.create_all(bind=engine)
+
+    with TestClient(maiin.app) as client:
+        unauthorized = client.get("/categories")
+        assert unauthorized.status_code == 401
+
+        first = client.post("/auth/register", json={
+            "business_name": "First Test Business",
+            "business_slug": "first-test-business",
+            "email": "owner1@example.com",
+            "password": "first-business-secure-password",
+        })
+        assert first.status_code == 201, first.text
+        first_token = first.json()["access_token"]
+        first_headers = {"Authorization": f"Bearer {first_token}"}
+
+        created = client.post(
+            "/categories",
+            json={"name": "General"},
+            headers=first_headers,
+        )
+        assert created.status_code in (200, 201), created.text
+        category_id = created.json()["id"]
+
+        first_list = client.get("/categories", headers=first_headers)
+        assert first_list.status_code == 200
+        assert any(row["id"] == category_id for row in first_list.json())
+
+        second = client.post("/auth/register", json={
+            "business_name": "Second Test Business",
+            "business_slug": "second-test-business",
+            "email": "owner2@example.com",
+            "password": "second-business-secure-password",
+        })
+        assert second.status_code == 201, second.text
+        second_headers = {"Authorization": f"Bearer {second.json()['access_token']}"}
+
+        second_list = client.get("/categories", headers=second_headers)
+        assert second_list.status_code == 200
+        assert second_list.json() == []
+
+        hidden = client.get(f"/categories/{category_id}", headers=second_headers)
+        assert hidden.status_code == 404
+
+    models.Base.metadata.drop_all(bind=engine)
