@@ -59,6 +59,31 @@ def test_api_requires_auth_and_isolates_business_records():
         })
         assert login.status_code == 200, login.text
 
+        staff_member = client.post("/auth/members", json={
+            "email": "staff1@example.com",
+            "password": "staff-member-secure-password",
+            "role": "staff",
+        }, headers=first_headers)
+        assert staff_member.status_code == 201, staff_member.text
+
+        staff_login = client.post("/auth/login", json={
+            "email": "staff1@example.com",
+            "password": "staff-member-secure-password",
+            "business_slug": "first-test-business",
+        })
+        assert staff_login.status_code == 200, staff_login.text
+        staff_headers = {"Authorization": f"Bearer {staff_login.json()['access_token']}"}
+        staff_write = client.post(
+            "/categories",
+            json={"name": "Forbidden Staff Category"},
+            headers=staff_headers,
+        )
+        assert staff_write.status_code == 403
+
+        owner_members = client.get("/auth/members", headers=first_headers)
+        assert owner_members.status_code == 200
+        assert any(row["email"] == "staff1@example.com" for row in owner_members.json())
+
         created = client.post(
             "/categories",
             json={"name": "General"},
