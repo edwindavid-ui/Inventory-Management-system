@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException, Depends, Query
 from pydantic import BaseModel, Field, EmailStr, field_validator
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from database import SessionLocal
 from typing import Literal
 import models
@@ -330,7 +331,7 @@ def add_product(product: Product, db: Session = Depends(get_db)):
 def get_product(product_id: int, db: Session = Depends(get_db)):
     product = db.query(models.ProductModel).filter(
         models.ProductModel.id == product_id
-    ).first()
+    ).with_for_update().first()
 
     if product is None:
         raise HTTPException(
@@ -344,7 +345,7 @@ def get_product(product_id: int, db: Session = Depends(get_db)):
 def delete_product(product_id: int, db: Session = Depends(get_db)):
     db_product = db.query(models.ProductModel).filter(
         models.ProductModel.id == product_id
-    ).first()
+    ).with_for_update().first()
 
     if db_product is None:
         raise HTTPException(
@@ -492,7 +493,7 @@ def add_order_item(
 ):
     order = db.query(models.OrderModel).filter(
         models.OrderModel.id == order_id
-    ).first()
+    ).with_for_update().first()
 
     if order is None:
         raise HTTPException(
@@ -565,6 +566,12 @@ def add_order_item(
     except HTTPException:
         db.rollback()
         raise
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This product was added to the order concurrently; refresh the order"
+        )
     except Exception:
         db.rollback()
         raise HTTPException(
