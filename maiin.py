@@ -220,6 +220,18 @@ def record_stock_movement(
         reference_id=reference_id,
         note=note,
     ))
+
+
+def has_other_successful_payment(
+    db: Session,
+    order_id: int,
+    current_transaction_id: int,
+) -> bool:
+    return db.query(models.PaymentTransactionModel.id).filter(
+        models.PaymentTransactionModel.order_id == order_id,
+        models.PaymentTransactionModel.status == "success",
+        models.PaymentTransactionModel.id != current_transaction_id,
+    ).first() is not None
     
 from pydantic import BaseModel, Field
 
@@ -1038,17 +1050,25 @@ def reconcile_payment_reference(reference: str, db: Session = Depends(get_db)):
         if order is None:
             raise HTTPException(status_code=404, detail="Order not found for this payment")
 
+        duplicate_charge = has_other_successful_payment(
+            db, order.id, transaction.id
+        )
         transaction.status = "success"
         order.payment_status = "paid"
         db.info["analytics_cache_tenant_id"] = order.tenant_id
         db.commit()
 
-        if order.status == "cancelled":
+        if order.status == "cancelled" or duplicate_charge:
             return {
                 "reference": reference,
                 "status": "success",
                 "requires_refund": True,
-                "message": "Payment verified for a cancelled order; refund review is required",
+                "reason": (
+                    "cancelled_order"
+                    if order.status == "cancelled"
+                    else "duplicate_successful_payment"
+                ),
+                "message": "Payment verified; refund reconciliation is required",
             }
         return {
             "reference": reference,
@@ -1184,14 +1204,22 @@ async def paystack_webhook(
     if order is None:
         return {"message": "Associated order not found"}
 
-    if order.status == "cancelled":
+    duplicate_charge = has_other_successful_payment(
+        db, order.id, transaction.id
+    )
+    if order.status == "cancelled" or duplicate_charge:
         transaction.status = "success"
         order.payment_status = "paid"
         db.info["analytics_cache_tenant_id"] = order.tenant_id
         db.commit()
         return {
-            "message": "Payment verified for a cancelled order; a refund is required",
+            "message": "Payment received; refund reconciliation is required",
             "requires_refund": True,
+            "reason": (
+                "cancelled_order"
+                if order.status == "cancelled"
+                else "duplicate_successful_payment"
+            ),
             "reference": reference,
             "order_id": order.id,
         }
