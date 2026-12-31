@@ -98,3 +98,26 @@ def test_tenant_aware_composite_foreign_keys_are_declared_in_metadata():
             constraint = actual[name]
             assert tuple(column.name for column in constraint.columns) == local_columns
             assert tuple(element.target_fullname for element in constraint.elements) == remote_columns
+
+
+def test_tenant_analytics_indexes_cover_payment_and_stock_history_queries():
+    payment = models.Base.metadata.tables["payment_transactions"]
+    payment_indexes = {
+        index.name: tuple(column.name for column in index.columns)
+        for index in payment.indexes
+    }
+    assert payment_indexes["ix_payment_transactions_tenant_status_created"] == (
+        "tenant_id", "status", "created_at"
+    )
+    assert payment_indexes["ix_payment_transactions_tenant_order"] == (
+        "tenant_id", "order_id"
+    )
+
+    movements = models.Base.metadata.tables["stock_movements"]
+    movement_indexes = {
+        index.name: tuple(column.name for column in index.columns)
+        for index in movements.indexes
+    }
+    assert movement_indexes["ix_stock_movements_tenant_type_reference_created"] == (
+        "tenant_id", "movement_type", "reference_type", "created_at"
+    )
