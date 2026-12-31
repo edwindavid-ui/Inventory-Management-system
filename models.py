@@ -137,7 +137,7 @@ class ProductModel(Base):
     category_id = Column(Integer, nullable=True)
     category = relationship("CategoryModel", back_populates="products")
     supplier_id = Column(Integer, nullable=True)
-    supplier = relationship("SupplierModel", back_populates="products")
+    supplier = relationship("SupplierModel", back_populates="products", overlaps="category")
 
     order_items = relationship("OrderItemModel", back_populates="product")
 
@@ -152,7 +152,7 @@ class CategoryModel(Base):
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
     name = Column(String, nullable=False)
-    products = relationship("ProductModel", back_populates="category")
+    products = relationship("ProductModel", back_populates="category", overlaps="supplier")
 
 class SupplierModel(Base):
     __tablename__ = "suppliers"
@@ -167,7 +167,7 @@ class SupplierModel(Base):
     email = Column(String, nullable=False)
     phone = Column(String, nullable=False)
     address = Column(String, nullable=True)
-    products = relationship("ProductModel", back_populates="supplier")
+    products = relationship("ProductModel", back_populates="supplier", overlaps="category,products")
 
 class OrderModel(Base):
     __tablename__ = "orders"
@@ -205,7 +205,7 @@ class OrderItemModel(Base):
     quantity = Column(Integer, nullable=False)
     unit_price = Column(Float, nullable=False)
 
-    order = relationship("OrderModel")
+    order = relationship("OrderModel", overlaps="order_items")
     product = relationship("ProductModel", back_populates="order_items", overlaps="order")
 
 class CustomerModel(Base):
