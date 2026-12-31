@@ -932,7 +932,7 @@ def initialize_payment(
             },
         )
 
-    if not result.get("status"):
+    if not isinstance(result, dict) or not result.get("status"):
         transaction.status = "failed"
         db.commit()
         raise HTTPException(
@@ -984,10 +984,12 @@ def reconcile_payment_reference(reference: str, db: Session = Depends(get_db)):
     except (httpx.HTTPError, ValueError):
         raise HTTPException(status_code=502, detail="Unable to verify payment with Paystack")
 
-    if not result.get("status"):
+    if not isinstance(result, dict) or not result.get("status"):
         raise HTTPException(status_code=502, detail="Paystack could not verify this reference")
 
     data = result.get("data") or {}
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=502, detail="Paystack returned an invalid verification response")
     if data.get("reference") != reference:
         raise HTTPException(status_code=502, detail="Paystack returned a mismatched payment reference")
 
@@ -996,7 +998,11 @@ def reconcile_payment_reference(reference: str, db: Session = Depends(get_db)):
         expected_kobo = int((Decimal(str(transaction.amount)) * 100).quantize(
             Decimal("1"), rounding=ROUND_HALF_UP
         ))
-        if int(data.get("amount", -1)) != expected_kobo or data.get("currency") != "NGN":
+        try:
+            actual_kobo = int(data.get("amount", -1))
+        except (TypeError, ValueError):
+            actual_kobo = -1
+        if actual_kobo != expected_kobo or data.get("currency") != "NGN":
             raise HTTPException(status_code=409, detail="Verified payment amount or currency does not match")
 
         order = db.query(models.OrderModel).filter(
