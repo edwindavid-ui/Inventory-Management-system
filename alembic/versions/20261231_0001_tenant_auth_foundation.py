@@ -1,0 +1,123 @@
+"""Create tenant/auth tables and backfill existing inventory records.
+
+All pre-existing rows are assigned to the explicitly designated legacy tenant.
+The migration does not create a login or password; the first owner account is
+created through the application registration flow in a subsequent change.
+"""
+from alembic import op
+import sqlalchemy as sa
+
+revision = "20261231_0001"
+down_revision = None
+branch_labels = None
+depends_on = None
+
+BUSINESS_ID = 1
+
+
+def upgrade() -> None:
+    op.create_table(
+        "tenants",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("name", sa.String(length=160), nullable=False),
+        sa.Column("slug", sa.String(length=180), nullable=False, unique=True),
+        sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+    )
+    op.create_index("ix_tenants_id", "tenants", ["id"], unique=False)
+    op.create_index("ix_tenants_slug", "tenants", ["slug"], unique=True)
+
+    op.execute(
+        sa.text(
+            "INSERT INTO tenants (id, name, slug, is_active) "
+            "VALUES (:id, :name, :slug, TRUE)"
+        ).bindparams(id=BUSINESS_ID, name="Legacy Business", slug="legacy-business")
+    )
+
+    op.create_table(
+        "users",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("email", sa.String(length=255), nullable=False, unique=True),
+        sa.Column("password_hash", sa.String(length=255), nullable=False),
+        sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("is_platform_admin", sa.Boolean(), nullable=False, server_default=sa.false()),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+    )
+    op.create_index("ix_users_id", "users", ["id"], unique=False)
+    op.create_index("ix_users_email", "users", ["email"], unique=True)
+
+    op.create_table(
+        "memberships",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("tenant_id", sa.Integer(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("role", sa.String(length=20), nullable=False, server_default="staff"),
+        sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.UniqueConstraint("user_id", "tenant_id", name="uq_membership_user_tenant"),
+        sa.CheckConstraint("role IN ('owner', 'admin', 'manager', 'staff')", name="ck_membership_role"),
+    )
+    op.create_index("ix_memberships_id", "memberships", ["id"], unique=False)
+    op.create_index("ix_memberships_tenant_user", "memberships", ["tenant_id", "user_id"])
+
+    op.create_table(
+        "refresh_token_sessions",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("tenant_id", sa.Integer(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("token_hash", sa.String(length=64), nullable=False, unique=True),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("replaced_by_hash", sa.String(length=64), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+    )
+    op.create_index("ix_refresh_token_sessions_id", "refresh_token_sessions", ["id"], unique=False)
+    op.create_index("ix_refresh_token_sessions_token_hash", "refresh_token_sessions", ["token_hash"], unique=True)
+    op.create_index("ix_refresh_sessions_user_tenant", "refresh_token_sessions", ["user_id", "tenant_id"])
+
+    for table in (
+        "products", "categories", "suppliers", "customers",
+        "orders", "order_items", "payment_transactions",
+    ):
+        op.add_column(table, sa.Column("tenant_id", sa.Integer(), nullable=True))
+        op.execute(
+            sa.text(f"UPDATE {table} SET tenant_id = :tenant_id WHERE tenant_id IS NULL")
+            .bindparams(tenant_id=BUSINESS_ID)
+        )
+        op.alter_column(table, "tenant_id", existing_type=sa.Integer(), nullable=False)
+        op.create_foreign_key(
+            f"fk_{table}_tenant_id_tenants",
+            table,
+            "tenants",
+            ["tenant_id"],
+            ["id"],
+            ondelete="RESTRICT",
+        )
+        op.create_index(f"ix_{table}_tenant_id", table, ["tenant_id"], unique=False)
+
+
+def downgrade() -> None:
+    for table in (
+        "products", "categories", "suppliers", "customers",
+        "orders", "order_items", "payment_transactions",
+    ):
+        op.drop_index(f"ix_{table}_tenant_id", table_name=table)
+        op.drop_constraint(f"fk_{table}_tenant_id_tenants", table, type_="foreignkey")
+        op.drop_column(table, "tenant_id")
+
+    op.drop_index("ix_refresh_sessions_user_tenant", table_name="refresh_token_sessions")
+    op.drop_index("ix_refresh_token_sessions_token_hash", table_name="refresh_token_sessions")
+    op.drop_index("ix_refresh_token_sessions_id", table_name="refresh_token_sessions")
+    op.drop_table("refresh_token_sessions")
+
+    op.drop_index("ix_memberships_tenant_user", table_name="memberships")
+    op.drop_index("ix_memberships_id", table_name="memberships")
+    op.drop_table("memberships")
+
+    op.drop_index("ix_users_email", table_name="users")
+    op.drop_index("ix_users_id", table_name="users")
+    op.drop_table("users")
+
+    op.drop_index("ix_tenants_slug", table_name="tenants")
+    op.drop_index("ix_tenants_id", table_name="tenants")
+    op.drop_table("tenants")
