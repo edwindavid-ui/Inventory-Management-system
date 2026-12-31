@@ -173,6 +173,24 @@ def upgrade() -> None:
             constraint_name, table, ["tenant_id", column]
         )
 
+    # Prevent concurrent duplicate order lines. Refuse to silently discard
+    # any duplicate legacy rows if an older deployment already contains them.
+    duplicates = op.get_bind().execute(
+        sa.text(
+            "SELECT order_id, product_id FROM order_items "
+            "GROUP BY order_id, product_id HAVING COUNT(*) > 1 LIMIT 1"
+        )
+    ).first()
+    if duplicates:
+        raise RuntimeError(
+            "Duplicate product lines exist in a legacy order; reconcile them before migrating"
+        )
+    op.create_unique_constraint(
+        "uq_order_items_tenant_order_product",
+        "order_items",
+        ["tenant_id", "order_id", "product_id"],
+    )
+
     # Preserve the pre-migration stock balances as opening ledger entries.
     op.execute(
         """
@@ -191,6 +209,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_constraint(
+        "uq_order_items_tenant_order_product",
+        "order_items",
+        type_="unique",
+    )
     op.drop_index("ix_stock_movements_tenant_product_created", table_name="stock_movements")
     op.drop_index("ix_stock_movements_product_id", table_name="stock_movements")
     op.drop_index("ix_stock_movements_tenant_id", table_name="stock_movements")
