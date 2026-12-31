@@ -1,6 +1,6 @@
 # Secure SaaS Upgrade — Implementation Status
 
-This work is being built on `feat/secure-multitenant-saas-upgrade`. The draft pull request is intentionally not merged. Apply and validate the migration against a backup/staging PostgreSQL database before any production deployment.
+This work is being built on `feat/secure-multitenant-saas-upgrade`. The draft pull request is intentionally not merged. The Neon project `inventory-management-system` (project `still-heart-70409658`, database `inventory_db`, PostgreSQL 16, `aws-eu-west-2`) is provisioned and its default `production` branch has schema revision `20261231_0001`. The schema was rehearsed on a separate Neon branch before promotion. The new Neon inventory tables are empty: source business data has not yet been exported/imported. Do not switch production traffic until source data is transferred and reconciled.
 
 ## Implemented on this branch
 
@@ -65,7 +65,7 @@ Required secrets/configuration:
 
 ## Remaining release blockers
 
-- Rehearse the migration against a backup/staging copy of the actual PostgreSQL/Neon schema. CI verifies a representative PostgreSQL 16 legacy fixture and rollback/re-upgrade, but it cannot prove the live database has identical constraints, extensions, or data anomalies.
+- Export the existing source database and import its business rows into Neon; the current Neon database contains the migrated schema and `legacy-business` tenant but zero inventory/customer/order/payment rows. Reconcile row counts, sequences, balances, foreign keys, and payment references before switching traffic. CI verifies a representative PostgreSQL 16 legacy fixture and rollback/re-upgrade, but it cannot prove the source database has identical constraints, extensions, or data anomalies.
 - Add broader PostgreSQL integration tests for order/payment initialization races, webhook idempotency, and cross-tenant foreign-key integrity. CI already tests conditional concurrent stock reservations.
 - Review and test every RBAC action against the final product roles.
 - Add a deliberate tenant-aware composite foreign-key strategy and consider PostgreSQL row-level security as defense in depth.
