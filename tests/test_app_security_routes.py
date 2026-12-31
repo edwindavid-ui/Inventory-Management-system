@@ -194,7 +194,19 @@ def test_api_requires_auth_and_isolates_business_records(monkeypatch):
         )
         assert blocked_cancel.status_code == 409
 
+        original_rollback = maiin.Session.rollback
+        rollback_state = {"called": False}
+
+        def tracked_rollback(session):
+            rollback_state["called"] = True
+            return original_rollback(session)
+
+        monkeypatch.setattr(maiin.Session, "rollback", tracked_rollback)
+
         def simulate_paystack_verify(*args, **kwargs):
+            # Provider I/O must happen only after the route releases its
+            # initial SQLAlchemy transaction/locks.
+            assert rollback_state["called"], "DB transaction was held during Paystack verification"
             return httpx.Response(
                 200,
                 request=httpx.Request(
