@@ -107,7 +107,7 @@ class StockMovementModel(Base):
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
     product_id = Column(Integer, ForeignKey("products.id", ondelete="RESTRICT"), nullable=False, index=True)
-    product_name = Column(String(100), nullable=False)
+    product_name = Column(String, nullable=False)
     movement_type = Column(String(40), nullable=False)
     quantity_change = Column(Integer, nullable=False)
     reference_type = Column(String(40), nullable=True)
