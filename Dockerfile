@@ -8,7 +8,7 @@ WORKDIR /app
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
-    && useradd --system --uid 10001 --create-home appuser
+    && useradd --uid 10001 --create-home --shell /usr/sbin/nologin appuser
 
 COPY --chown=appuser:appuser . .
 
