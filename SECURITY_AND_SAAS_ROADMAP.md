@@ -17,7 +17,7 @@ This work is being built on `feat/secure-multitenant-saas-upgrade`. The draft pu
 - Added separate business-subscription and subscription-payment tables; these are distinct from customer order-payment transactions. The `BUSINESS_BILLING_ENABLED` feature gate defaults to false and blocks subscription operations while disabled.
 - Added opaque refresh tokens; only SHA-256 hashes are stored. Refresh tokens rotate on use, and reuse of a rotated token revokes the user's active sessions for that business.
 - Added logout/revocation and a one-time legacy-business claim route protected by `LEGACY_TENANT_CLAIM_SECRET`.
-- Added owner/admin member listing, member creation, role changes, and deactivation endpoints. Admins cannot appoint or deactivate other admins; staff have restricted write permissions.
+- Added owner/admin member listing, member creation, role changes, and deactivation endpoints. Admins cannot appoint or deactivate other admins; staff have restricted write permissions. Role changes and deactivation revoke all active refresh sessions for the affected business membership.
 - Protected API routes with bearer-token authentication and re-check the active user, tenant, and membership on each request.
 - Derive tenant identity from the verified membership, never from request body or URL input.
 - Added ORM-level tenant query filters and write-time ownership enforcement. This applies tenant scoping to the existing inventory/order/report endpoints without trusting each handler to remember the filter.
