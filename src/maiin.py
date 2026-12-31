@@ -1314,18 +1314,20 @@ async def paystack_webhook(
     if order.status == "cancelled" or duplicate_charge:
         transaction.status = "success"
         order.payment_status = "paid"
+        response_order_id = order.id
+        response_reason = (
+            "cancelled_order"
+            if order.status == "cancelled"
+            else "duplicate_successful_payment"
+        )
         db.info["analytics_cache_tenant_id"] = order.tenant_id
         db.commit()
         return {
             "message": "Payment received; refund reconciliation is required",
             "requires_refund": True,
-            "reason": (
-                "cancelled_order"
-                if order.status == "cancelled"
-                else "duplicate_successful_payment"
-            ),
+            "reason": response_reason,
             "reference": reference,
-            "order_id": order.id,
+            "order_id": response_order_id,
         }
 
     if order.payment_status == "paid":
@@ -1336,9 +1338,11 @@ async def paystack_webhook(
         return {"message": "Order payment already recorded"}
 
     # 10. Update payment and order together
+    response_order_id = order.id
+    response_payment_status = "paid"
     try:
         transaction.status = "success"
-        order.payment_status = "paid"
+        order.payment_status = response_payment_status
         db.info["analytics_cache_tenant_id"] = order.tenant_id
 
         db.commit()
@@ -1353,8 +1357,8 @@ async def paystack_webhook(
     return {
         "message": "Payment verified and recorded successfully",
         "reference": reference,
-        "order_id": order.id,
-        "payment_status": order.payment_status
+        "order_id": response_order_id,
+        "payment_status": response_payment_status
     }
 
 @app.get("/payments")
