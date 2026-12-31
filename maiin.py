@@ -18,6 +18,7 @@ from auth_security import decode_access_token
 from tenant_context import set_request_identity, reset_request_identity
 from auth_api import router as auth_router
 from rate_limit import enforce_rate_limit
+from analytics_api import router as analytics_router
 
 
 PAYSTACK_SECRET_KEY = os.getenv("PAYSTACK_SECRET_KEY")
@@ -27,6 +28,7 @@ print("Paystack Secret Key loaded:", bool(PAYSTACK_SECRET_KEY))
 
 app = FastAPI()
 app.include_router(auth_router)
+app.include_router(analytics_router)
 
 
 @app.middleware("http")
