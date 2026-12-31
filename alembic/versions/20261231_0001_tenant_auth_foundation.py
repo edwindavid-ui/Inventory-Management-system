@@ -124,7 +124,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("tenant_id", sa.Integer(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
         sa.Column("product_id", sa.Integer(), sa.ForeignKey("products.id", ondelete="RESTRICT"), nullable=False),
-        sa.Column("product_name", sa.String(length=100), nullable=False),
+        sa.Column("product_name", sa.String(), nullable=False),
         sa.Column("movement_type", sa.String(length=40), nullable=False),
         sa.Column("quantity_change", sa.Integer(), nullable=False),
         sa.Column("reference_type", sa.String(length=40), nullable=True),
