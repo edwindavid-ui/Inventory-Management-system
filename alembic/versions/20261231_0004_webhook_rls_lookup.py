@@ -44,7 +44,7 @@ def upgrade() -> None:
                 GRANT EXECUTE ON FUNCTION public.lookup_payment_webhook_reference(text)
                 TO inventory_app;
             END IF;
-        END
+        END;
         $grant$
         """
     )
