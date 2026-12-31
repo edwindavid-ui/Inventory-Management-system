@@ -61,6 +61,7 @@ Required secrets/configuration:
 - `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `DB_POOL_TIMEOUT`, `DB_CONNECT_TIMEOUT` (optional)
 - `REDIS_URL` (required in production for distributed rate limiting)
 - `APP_ENV=production` in production deployments
+- `TRUST_PROXY_HEADERS=true` only if the origin is restricted to trusted Cloudflare proxies; otherwise leave it false.
 
 ## Remaining release blockers
 
