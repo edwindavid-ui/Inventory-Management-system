@@ -1026,18 +1026,24 @@ def initialize_payment(
 
 @app.post("/payments/reference/{reference}/verify")
 def reconcile_payment_reference(reference: str, db: Session = Depends(get_db)):
-    """Reconcile a pending/uncertain payment using Paystack's server-side Verify API."""
+    """Reconcile an uncertain payment without holding DB locks during provider I/O."""
     if not PAYSTACK_SECRET_KEY:
         raise HTTPException(status_code=503, detail="Paystack payments are not configured")
 
-    transaction = db.query(models.PaymentTransactionModel).filter(
+    # Read only the immutable identifiers needed for the provider request, then
+    # release the transaction/connection before making the external HTTP call.
+    snapshot = db.query(
+        models.PaymentTransactionModel.id,
+        models.PaymentTransactionModel.status,
+    ).filter(
         models.PaymentTransactionModel.reference == reference
-    ).with_for_update().first()
-    if transaction is None:
+    ).first()
+    if snapshot is None:
         raise HTTPException(status_code=404, detail="Payment transaction not found")
-
-    if transaction.status == "success":
+    if snapshot.status == "success":
         return {"reference": reference, "status": "success", "message": "Payment already verified"}
+    transaction_id = snapshot.id
+    db.rollback()
 
     try:
         response = httpx.get(
@@ -1059,6 +1065,17 @@ def reconcile_payment_reference(reference: str, db: Session = Depends(get_db)):
     if data.get("reference") != reference:
         raise HTTPException(status_code=502, detail="Paystack returned a mismatched payment reference")
 
+    # Reacquire the row lock only after provider I/O. A webhook or another
+    # verifier may have completed the transaction while the request was away.
+    transaction = db.query(models.PaymentTransactionModel).filter(
+        models.PaymentTransactionModel.id == transaction_id,
+        models.PaymentTransactionModel.reference == reference,
+    ).with_for_update().first()
+    if transaction is None:
+        raise HTTPException(status_code=404, detail="Payment transaction not found")
+    if transaction.status == "success":
+        return {"reference": reference, "status": "success", "message": "Payment already verified"}
+
     provider_status = data.get("status")
     if provider_status == "success":
         expected_kobo = int((Decimal(str(transaction.amount)) * 100).quantize(
@@ -1077,9 +1094,7 @@ def reconcile_payment_reference(reference: str, db: Session = Depends(get_db)):
         if order is None:
             raise HTTPException(status_code=404, detail="Order not found for this payment")
 
-        duplicate_charge = has_other_successful_payment(
-            db, order.id, transaction.id
-        )
+        duplicate_charge = has_other_successful_payment(db, order.id, transaction.id)
         transaction.status = "success"
         order.payment_status = "paid"
         db.info["analytics_cache_tenant_id"] = order.tenant_id
@@ -1090,11 +1105,7 @@ def reconcile_payment_reference(reference: str, db: Session = Depends(get_db)):
                 "reference": reference,
                 "status": "success",
                 "requires_refund": True,
-                "reason": (
-                    "cancelled_order"
-                    if order.status == "cancelled"
-                    else "duplicate_successful_payment"
-                ),
+                "reason": "cancelled_order" if order.status == "cancelled" else "duplicate_successful_payment",
                 "message": "Payment verified; refund reconciliation is required",
             }
         return {
