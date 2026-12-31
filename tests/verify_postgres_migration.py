@@ -32,6 +32,10 @@ def main() -> None:
         ).one()
         tenant_id = tenant.id
         assert tenant_id > 0
+        connection.execute(
+            text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_id)},
+        )
 
         for table in (
             "products", "categories", "suppliers", "customers",
@@ -66,6 +70,13 @@ def main() -> None:
         ).scalar_one()
         assert next_tenant_id != tenant_id, "Tenant identity sequence was not advanced"
 
+        # Switch the transaction-local RLS context before creating rows for
+        # the second tenant. This also proves the test connection cannot see
+        # another tenant's business rows merely because it is the schema owner.
+        connection.execute(
+            text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(next_tenant_id)},
+        )
         # Same category/customer/supplier identifiers are allowed in a different
         # tenant. Use savepoints so the rollback rehearsal retains legacy data.
         for statement, params in (
@@ -96,11 +107,17 @@ def main() -> None:
                 ) from exc
 
         # A product must not reference a category owned by another tenant,
-        # even when the category ID itself is valid.
+        # even when the category ID itself is valid. The product row is written
+        # under tenant A's RLS context; its composite FK must reject tenant B's
+        # category independently of the RLS row visibility rules.
         foreign_category_id = connection.execute(
             text("INSERT INTO categories (name, tenant_id) VALUES ('Foreign Category Probe', :tenant_id) RETURNING id"),
             {"tenant_id": next_tenant_id},
         ).scalar_one()
+        connection.execute(
+            text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_id)},
+        )
         cross_tenant_product_rejected = False
         try:
             with connection.begin_nested():
@@ -132,8 +149,22 @@ def main() -> None:
             duplicate_rejected = True
         assert duplicate_rejected, "Duplicate order product line was not rejected"
 
+    # No tenant context must expose no business rows, even to the table owner
+    # because the migration forces row-level security.
+    with engine.begin() as connection:
+        connection.execute(
+            text("SELECT set_config('app.current_tenant_id', '', true)")
+        )
+        assert connection.execute(
+            text("SELECT COUNT(*) FROM products")
+        ).scalar_one() == 0
+
     # Exercise the same conditional SQL stock reservation used by the API.
     with engine.begin() as connection:
+        connection.execute(
+            text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_id)},
+        )
         connection.execute(
             text("UPDATE products SET quantity = 1 WHERE id = 1 AND tenant_id = :tenant_id"),
             {"tenant_id": tenant_id},
@@ -141,6 +172,10 @@ def main() -> None:
 
     def reserve_one_unit() -> int:
         with engine.begin() as connection:
+            connection.execute(
+                text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+                {"tenant_id": str(tenant_id)},
+            )
             result = connection.execute(
                 text(
                     "UPDATE products SET quantity = quantity - 1 "
@@ -155,6 +190,10 @@ def main() -> None:
     assert sum(reservation_results) == 1, "Concurrent reservations oversold available stock"
 
     with engine.begin() as connection:
+        connection.execute(
+            text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_id)},
+        )
         remaining = connection.execute(
             text("SELECT quantity FROM products WHERE id = 1 AND tenant_id = :tenant_id"),
             {"tenant_id": tenant_id},
