@@ -1206,10 +1206,11 @@ async def paystack_webhook(
     if lookup is None:
         return {"message": "Unknown payment reference"}
 
-    db.execute(
-        text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
-        {"tenant_id": str(lookup.tenant_id)},
-    )
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(
+            text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(lookup.tenant_id)},
+        )
     transaction = db.query(
         models.PaymentTransactionModel
     ).filter(
