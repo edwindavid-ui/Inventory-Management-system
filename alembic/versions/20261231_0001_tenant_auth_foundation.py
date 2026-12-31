@@ -113,6 +113,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    for table, constraint_name in (
+        ("categories", "uq_categories_tenant_name"),
+        ("suppliers", "uq_suppliers_tenant_email"),
+        ("customers", "uq_customers_tenant_email"),
+    ):
+        op.drop_constraint(constraint_name, table, type_="unique")
+
     for table in (
         "products", "categories", "suppliers", "customers",
         "orders", "order_items", "payment_transactions",
