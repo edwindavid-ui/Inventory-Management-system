@@ -86,5 +86,6 @@ jobs:
           test -f tests/verify_postgres_migration.py
           test -f alembic/versions/20261231_0001_tenant_auth_foundation.py
           test -f alembic/versions/20261231_0002_tenant_aware_foreign_keys.py
+          test -f alembic/versions/20261231_0003_tenant_row_level_security.py
           test -f tests/test_tenant_schema.py
           test -f Dockerfile
