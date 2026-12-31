@@ -121,4 +121,4 @@ GitHub Actions compiles Python, builds the Docker image, runs automated tests, a
 
 ## Important configuration
 
-See `.env.example` for the complete variable list. Production rate limiting requires `REDIS_URL`; the API fails closed if Redis is not configured or unavailable. Enable `TRUST_PROXY_HEADERS=true` only when the origin is reachable exclusively through trusted Cloudflare proxies.
+See `.env.example` for the complete variable list. Set `CORS_ALLOWED_ORIGINS` to the exact frontend origins in production; wildcard origins are not enabled. Production rate limiting requires `REDIS_URL`; the API fails closed if Redis is not configured or unavailable. Enable `TRUST_PROXY_HEADERS=true` only when the origin is reachable exclusively through trusted Cloudflare proxies.
