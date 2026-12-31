@@ -53,6 +53,10 @@ Request: `{"refresh_token":"<opaque-refresh-token>"}`.
 
 A successful refresh rotates the refresh token; replace both locally stored tokens with the returned pair. Reuse of an already-rotated token triggers session revocation and returns `401`. Store refresh tokens securely and never put them in URLs or logs.
 
+The client must make refresh a single-flight operation: only one refresh request may run for a given stored refresh token at a time. Coordinate refresh across browser tabs/windows (for example, with the Web Locks API or a shared worker) so simultaneous refresh calls do not look like token theft. If a refresh returns `401`, clear the stale token pair and require sign-in; do not automatically retry the same refresh token.
+
+A token revoked by logout or expiry also returns `401` when replayed, but does not revoke other active device sessions.
+
 ### Logout
 
 `POST /auth/logout` — authenticated.
