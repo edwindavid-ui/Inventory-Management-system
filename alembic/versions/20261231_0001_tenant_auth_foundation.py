@@ -173,6 +173,22 @@ def upgrade() -> None:
             constraint_name, table, ["tenant_id", column]
         )
 
+    # Preserve the pre-migration stock balances as opening ledger entries.
+    op.execute(
+        """
+        INSERT INTO stock_movements (
+            tenant_id, product_id, product_name, movement_type,
+            quantity_change, reference_type, reference_id, note
+        )
+        SELECT
+            tenant_id, id, name, 'migration_opening_balance',
+            quantity, 'migration', id,
+            'Opening balance captured during tenant migration'
+        FROM products
+        WHERE quantity <> 0
+        """
+    )
+
 
 def downgrade() -> None:
     op.drop_index("ix_stock_movements_tenant_product_created", table_name="stock_movements")
