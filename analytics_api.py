@@ -96,6 +96,18 @@ def analytics_dashboard(
     failed_payments = db.query(func.count(models.PaymentTransactionModel.id)).filter(
         models.PaymentTransactionModel.status == "failed"
     ).scalar() or 0
+    duplicate_successful_orders = db.query(
+        models.PaymentTransactionModel.order_id
+    ).filter(
+        models.PaymentTransactionModel.status == "success"
+    ).group_by(
+        models.PaymentTransactionModel.order_id
+    ).having(
+        func.count(models.PaymentTransactionModel.id) > 1
+    ).subquery()
+    duplicate_successful_order_count = db.query(
+        func.count()
+    ).select_from(duplicate_successful_orders).scalar() or 0
 
     result = {
         "as_of": datetime.now(timezone.utc).isoformat(),
@@ -117,6 +129,7 @@ def analytics_dashboard(
             "cancelled_orders": int(cancelled_orders),
             "cancelled_paid_orders_requiring_refund_review": int(cancelled_paid_orders),
             "failed_payment_transactions": int(failed_payments),
+            "orders_with_multiple_successful_payments": int(duplicate_successful_order_count),
         },
         "notes": [
             "Inventory valuation uses current product selling prices, not purchase cost.",
@@ -255,6 +268,26 @@ def business_recommendations(
                 if product.quantity <= 0
                 else f"Stock is at or below the configured threshold of {low_stock_threshold}."
             ),
+        })
+
+    duplicate_successful_orders = db.query(
+        models.PaymentTransactionModel.order_id
+    ).filter(
+        models.PaymentTransactionModel.status == "success"
+    ).group_by(
+        models.PaymentTransactionModel.order_id
+    ).having(
+        func.count(models.PaymentTransactionModel.id) > 1
+    ).subquery()
+    duplicate_success_count = db.query(
+        func.count()
+    ).select_from(duplicate_successful_orders).scalar() or 0
+    if duplicate_success_count:
+        recommendations.append({
+            "type": "duplicate_payment_review",
+            "priority": "critical",
+            "count": int(duplicate_success_count),
+            "reason": "Multiple successful payment transactions exist for the same order; reconcile duplicate charges and refunds.",
         })
 
     cancelled_paid = db.query(func.count(models.OrderModel.id)).filter(
