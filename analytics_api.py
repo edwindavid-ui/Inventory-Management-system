@@ -394,8 +394,12 @@ def inventory_depletion_forecast(
     start = _utc_day_start(now.date() - timedelta(days=history_days - 1))
     rows = db.query(
         models.StockMovementModel.product_id,
-        models.StockMovementModel.product_name,
+        models.ProductModel.name,
+        models.ProductModel.quantity.label("current_stock"),
         func.sum(-models.StockMovementModel.quantity_change).label("units_reserved"),
+    ).join(
+        models.ProductModel,
+        models.ProductModel.id == models.StockMovementModel.product_id,
     ).join(
         models.OrderModel,
         models.OrderModel.id == models.StockMovementModel.reference_id,
@@ -408,20 +412,16 @@ def inventory_depletion_forecast(
         models.OrderModel.status != "cancelled",
     ).group_by(
         models.StockMovementModel.product_id,
-        models.StockMovementModel.product_name,
+        models.ProductModel.name,
+        models.ProductModel.quantity,
     ).all()
 
     forecast_rows = []
     for row in rows:
-        product = db.query(models.ProductModel).filter(
-            models.ProductModel.id == row.product_id
-        ).first()
-        if product is None:
-            continue
         units_sold = int(row.units_reserved or 0)
         average_daily_demand = units_sold / history_days
         days_remaining = (
-            product.quantity / average_daily_demand
+            row.current_stock / average_daily_demand
             if average_daily_demand > 0 else None
         )
         depletion_date = (
@@ -430,9 +430,9 @@ def inventory_depletion_forecast(
             if days_remaining is not None else None
         )
         forecast_rows.append({
-            "product_id": product.id,
-            "product_name": product.name,
-            "current_stock": product.quantity,
+            "product_id": row.product_id,
+            "product_name": row.name,
+            "current_stock": row.current_stock,
             "units_sold_in_history": units_sold,
             "average_daily_demand": round(average_daily_demand, 3),
             "estimated_days_until_stockout": round(days_remaining, 1) if days_remaining is not None else None,
