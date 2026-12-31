@@ -1,5 +1,6 @@
 """Verify the initial tenant migration against the PostgreSQL CI fixture."""
 import os
+from concurrent.futures import ThreadPoolExecutor
 import sys
 from pathlib import Path
 
@@ -108,6 +109,39 @@ def main() -> None:
         except IntegrityError:
             duplicate_rejected = True
         assert duplicate_rejected, "Duplicate order product line was not rejected"
+
+    # Exercise the same conditional SQL stock reservation used by the API.
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE products SET quantity = 1 WHERE id = 1 AND tenant_id = :tenant_id"),
+            {"tenant_id": tenant_id},
+        )
+
+    def reserve_one_unit() -> int:
+        with engine.begin() as connection:
+            result = connection.execute(
+                text(
+                    "UPDATE products SET quantity = quantity - 1 "
+                    "WHERE id = 1 AND tenant_id = :tenant_id AND quantity >= 1"
+                ),
+                {"tenant_id": tenant_id},
+            )
+            return result.rowcount
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        reservation_results = list(executor.map(lambda _: reserve_one_unit(), range(2)))
+    assert sum(reservation_results) == 1, "Concurrent reservations oversold available stock"
+
+    with engine.begin() as connection:
+        remaining = connection.execute(
+            text("SELECT quantity FROM products WHERE id = 1 AND tenant_id = :tenant_id"),
+            {"tenant_id": tenant_id},
+        ).scalar_one()
+        assert remaining == 0
+        connection.execute(
+            text("UPDATE products SET quantity = 12 WHERE id = 1 AND tenant_id = :tenant_id"),
+            {"tenant_id": tenant_id},
+        )
 
     db = SessionLocal()
     tokens = set_request_identity(tenant_id=next_tenant_id, user_id=999, role="owner")
