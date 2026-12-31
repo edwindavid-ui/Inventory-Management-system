@@ -11,6 +11,7 @@ import os
 import httpx
 import uuid
 from fastapi import Request
+from fastapi.middleware.gzip import GZipMiddleware
 from decimal import Decimal, ROUND_HALF_UP
 from paystack_security import verify_paystack_signature, verify_legacy_paystack_signature
 from fastapi.responses import JSONResponse
@@ -26,6 +27,7 @@ PAYSTACK_BASE_URL = "https://api.paystack.co"
 PAYSTACK_WEBHOOK_SECRET = os.getenv("PAYSTACK_WEBHOOK_SECRET")
 
 app = FastAPI()
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 app.include_router(auth_router)
 app.include_router(analytics_router)
 
