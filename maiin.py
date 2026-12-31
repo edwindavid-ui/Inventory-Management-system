@@ -958,6 +958,85 @@ def initialize_payment(
         "reference": reference
     }
 
+@app.post("/payments/reference/{reference}/verify")
+def reconcile_payment_reference(reference: str, db: Session = Depends(get_db)):
+    """Reconcile a pending/uncertain payment using Paystack's server-side Verify API."""
+    if not PAYSTACK_SECRET_KEY:
+        raise HTTPException(status_code=503, detail="Paystack payments are not configured")
+
+    transaction = db.query(models.PaymentTransactionModel).filter(
+        models.PaymentTransactionModel.reference == reference
+    ).with_for_update().first()
+    if transaction is None:
+        raise HTTPException(status_code=404, detail="Payment transaction not found")
+
+    if transaction.status == "success":
+        return {"reference": reference, "status": "success", "message": "Payment already verified"}
+
+    try:
+        response = httpx.get(
+            f"{PAYSTACK_BASE_URL}/transaction/verify/{reference}",
+            headers={"Authorization": f"Bearer {PAYSTACK_SECRET_KEY}"},
+            timeout=10.0,
+        )
+        response.raise_for_status()
+        result = response.json()
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(status_code=502, detail="Unable to verify payment with Paystack")
+
+    if not result.get("status"):
+        raise HTTPException(status_code=502, detail="Paystack could not verify this reference")
+
+    data = result.get("data") or {}
+    if data.get("reference") != reference:
+        raise HTTPException(status_code=502, detail="Paystack returned a mismatched payment reference")
+
+    provider_status = data.get("status")
+    if provider_status == "success":
+        expected_kobo = int((Decimal(str(transaction.amount)) * 100).quantize(
+            Decimal("1"), rounding=ROUND_HALF_UP
+        ))
+        if int(data.get("amount", -1)) != expected_kobo or data.get("currency") != "NGN":
+            raise HTTPException(status_code=409, detail="Verified payment amount or currency does not match")
+
+        order = db.query(models.OrderModel).filter(
+            models.OrderModel.id == transaction.order_id
+        ).with_for_update().first()
+        if order is None:
+            raise HTTPException(status_code=404, detail="Order not found for this payment")
+
+        transaction.status = "success"
+        order.payment_status = "paid"
+        db.info["analytics_cache_tenant_id"] = order.tenant_id
+        db.commit()
+
+        if order.status == "cancelled":
+            return {
+                "reference": reference,
+                "status": "success",
+                "requires_refund": True,
+                "message": "Payment verified for a cancelled order; refund review is required",
+            }
+        return {
+            "reference": reference,
+            "status": "success",
+            "order_id": order.id,
+            "payment_status": order.payment_status,
+        }
+
+    if provider_status in {"failed", "abandoned"} and transaction.status == "pending":
+        transaction.status = "failed"
+        db.info["analytics_cache_tenant_id"] = transaction.tenant_id
+        db.commit()
+        return {"reference": reference, "status": "failed"}
+
+    return {
+        "reference": reference,
+        "status": transaction.status if transaction.status != "pending" else "pending",
+        "provider_status": provider_status,
+    }
+
+
 @app.post("/payments/webhook")
 async def paystack_webhook(
     request: Request,
