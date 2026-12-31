@@ -411,6 +411,14 @@ def change_business_member_role(
         raise HTTPException(status_code=403, detail="Only the business owner can manage admin roles")
 
     membership.role = payload.role
+    db.query(models.RefreshTokenSessionModel).filter(
+        models.RefreshTokenSessionModel.user_id == membership.user_id,
+        models.RefreshTokenSessionModel.tenant_id == tenant_id,
+        models.RefreshTokenSessionModel.revoked_at.is_(None),
+    ).update(
+        {models.RefreshTokenSessionModel.revoked_at: datetime.now(timezone.utc)},
+        synchronize_session=False,
+    )
     db.commit()
     db.refresh(membership)
     return {"membership_id": membership.id, "role": membership.role}
@@ -431,5 +439,13 @@ def deactivate_business_member(membership_id: int, db: Session = Depends(get_aut
         raise HTTPException(status_code=403, detail="Only the business owner can deactivate an admin")
 
     membership.is_active = False
+    db.query(models.RefreshTokenSessionModel).filter(
+        models.RefreshTokenSessionModel.user_id == membership.user_id,
+        models.RefreshTokenSessionModel.tenant_id == tenant_id,
+        models.RefreshTokenSessionModel.revoked_at.is_(None),
+    ).update(
+        {models.RefreshTokenSessionModel.revoked_at: datetime.now(timezone.utc)},
+        synchronize_session=False,
+    )
     db.commit()
-    return {"message": "Business membership deactivated"}
+    return {"message": "Business membership deactivated; refresh sessions revoked"}
