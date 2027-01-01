@@ -1,0 +1,19 @@
+{
+  "name": "inventory-management-api-v2-staging",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-31",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    "APP_ENV": "staging",
+    "TRUST_PROXY_HEADERS": "true"
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "342919aac3774d91a3810b566e744925"
+    }
+  ]
+}
