@@ -29,7 +29,8 @@ async function reconcileVerifiedPayment(
  // order takes this lock, serializing retries and competing successful charges.
  const results = await sql.transaction([
   sql`SELECT set_config(${str("app.current_tenant_id")}, ${String(found.tenant_id)}, true)`,
-  sql`SELECT pt.id, pt.order_id, pt.status AS payment_status, pt.amount,
+  sql`SELECT pt.id, pt.order_id, pt.status AS payment_status,
+             (pt.amount = (${amountKobo}::numeric / 100)) AS amount_matches,
              o.status AS order_status, o.payment_status AS order_payment_status
       FROM payment_transactions pt
       JOIN orders o ON o.id = pt.order_id AND o.tenant_id = pt.tenant_id
@@ -67,12 +68,11 @@ async function reconcileVerifiedPayment(
       RETURNING id`,
  ]);
  const locked = (results[1] ?? [])[0] as {
-  order_id: number; payment_status: string; amount: string | number; order_status: string;
+  order_id: number; payment_status: string; amount_matches: boolean; order_status: string;
   order_payment_status: string;
  } | undefined;
  if (!locked) return { status: "not_found" };
- const amountMatches = Number(locked.amount) === amountKobo / 100;
- if (!amountMatches) return { status: "mismatch", reason: "amount_mismatch" };
+ if (!locked.amount_matches) return { status: "mismatch", reason: "amount_mismatch" };
  const hasOtherSuccess = Boolean((results[2] ?? [])[0]?.has_other_success);
  const paymentUpdated = (results[3] ?? []).length > 0;
  const orderUpdated = (results[4] ?? []).length > 0;
