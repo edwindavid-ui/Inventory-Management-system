@@ -68,12 +68,20 @@ app.use("/v2/*", async (c, next) => {
 
 app.get("/v2/products", listProducts);
 app.post("/v2/products", createProduct);
+app.get("/v2/products/:productId", getProduct);
+app.patch("/v2/products/:productId", updateProduct);
 app.patch("/v2/products/:productId/stock", adjustStock);
 app.get("/v2/stock-movements", listStockMovements);
 app.get("/v2/categories", listCategories);
 app.post("/v2/categories", createCategory);
 app.get("/v2/customers", listCustomers);
 app.post("/v2/customers", createCustomer);
+app.get("/v2/customers/:customerId", getCustomer);
+app.patch("/v2/customers/:customerId", updateCustomer);
+app.get("/v2/suppliers", listSuppliers);
+app.post("/v2/suppliers", createSupplier);
+app.get("/v2/suppliers/:supplierId", getSupplier);
+app.patch("/v2/suppliers/:supplierId", updateSupplier);
 app.get("/v2/orders", listOrders);
 app.post("/v2/orders", createOrder);
 app.get("/v2/orders/:orderId", getOrder);
