@@ -24,59 +24,73 @@ async function reconcileVerifiedPayment(
  const foundRows = await sql`SELECT payment_id, tenant_id FROM public.lookup_payment_webhook_reference(${reference})`;
  const found = (foundRows[0] ?? null) as { payment_id: number; tenant_id: number } | null;
  if (!found) return { status: "not_found" };
+
+ // Lock the payment and its order first. Every reconciliation for the same
+ // order takes this lock, serializing retries and competing successful charges.
  const results = await sql.transaction([
   sql`SELECT set_config(${str("app.current_tenant_id")}, ${String(found.tenant_id)}, true)`,
-  sql`WITH locked AS MATERIALIZED (
-    SELECT pt.id, pt.order_id, pt.status AS payment_status, pt.amount,
-           o.status AS order_status, o.payment_status AS order_payment_status
-    FROM payment_transactions pt
-    JOIN orders o ON o.id = pt.order_id AND o.tenant_id = pt.tenant_id
-    WHERE pt.id = ${found.payment_id} AND pt.tenant_id = ${found.tenant_id}
-      AND pt.reference = ${reference} AND pt.provider = ${"paystack"}
-    FOR UPDATE OF pt, o
-  ), checked AS MATERIALIZED (
-    SELECT locked.*,
-      (locked.amount = (${amountKobo}::numeric / 100)) AS amount_matches,
-      EXISTS (
+  sql`SELECT pt.id, pt.order_id, pt.status AS payment_status, pt.amount,
+             o.status AS order_status, o.payment_status AS order_payment_status
+      FROM payment_transactions pt
+      JOIN orders o ON o.id = pt.order_id AND o.tenant_id = pt.tenant_id
+      WHERE pt.id = ${found.payment_id} AND pt.tenant_id = ${found.tenant_id}
+        AND pt.reference = ${reference} AND pt.provider = ${"paystack"}
+      FOR UPDATE OF pt, o`,
+  sql`SELECT EXISTS (
         SELECT 1 FROM payment_transactions other
         WHERE other.tenant_id = ${found.tenant_id}
-          AND other.order_id = locked.order_id
-          AND other.id <> locked.id AND other.status = ${"success"}
-      ) AS has_other_success
-    FROM locked
-  ), paid AS (
-    UPDATE payment_transactions pt SET status = ${"success"}
-    FROM checked c
-    WHERE pt.id = c.id AND pt.tenant_id = ${found.tenant_id}
-      AND c.amount_matches = TRUE AND c.payment_status <> ${"success"}
-    RETURNING pt.id, pt.order_id
-  ), order_paid AS (
-    UPDATE orders o SET payment_status = ${"paid"}
-    FROM paid p
-    WHERE o.id = p.order_id AND o.tenant_id = ${found.tenant_id}
-    RETURNING o.id
-  )
-  SELECT c.payment_status, c.order_status, c.order_payment_status,
-         c.amount_matches, c.has_other_success,
-         EXISTS (SELECT 1 FROM paid) AS newly_paid
-  FROM checked c`
+          AND other.order_id = (
+            SELECT order_id FROM payment_transactions
+            WHERE id = ${found.payment_id} AND tenant_id = ${found.tenant_id}
+          )
+          AND other.id <> ${found.payment_id}
+          AND other.status = ${"success"}
+      ) AS has_other_success`,
+  sql`UPDATE payment_transactions
+      SET status = ${"success"}
+      WHERE id = ${found.payment_id} AND tenant_id = ${found.tenant_id}
+        AND reference = ${reference} AND provider = ${"paystack"}
+        AND amount = (${amountKobo}::numeric / 100)
+      RETURNING id, order_id`,
+  sql`UPDATE orders
+      SET payment_status = ${"paid"}
+      WHERE tenant_id = ${found.tenant_id}
+        AND id = (
+          SELECT order_id FROM payment_transactions
+          WHERE id = ${found.payment_id} AND tenant_id = ${found.tenant_id}
+        )
+        AND EXISTS (
+          SELECT 1 FROM payment_transactions
+          WHERE id = ${found.payment_id} AND tenant_id = ${found.tenant_id}
+            AND status = ${"success"} AND amount = (${amountKobo}::numeric / 100)
+        )
+      RETURNING id`,
  ]);
- const row = (results[1] ?? [])[0] as {
-  payment_status: string; order_status: string; order_payment_status: string;
-  amount_matches: boolean; has_other_success: boolean; newly_paid: boolean;
+ const locked = (results[1] ?? [])[0] as {
+  order_id: number; payment_status: string; amount: string | number; order_status: string;
+  order_payment_status: string;
  } | undefined;
- if (!row) return { status: "not_found" };
- if (!row.amount_matches) return { status: "mismatch", reason: "amount_mismatch" };
- const requiresRefund = row.order_status === "cancelled" || row.has_other_success;
+ if (!locked) return { status: "not_found" };
+ const amountMatches = Number(locked.amount) === amountKobo / 100;
+ if (!amountMatches) return { status: "mismatch", reason: "amount_mismatch" };
+ const hasOtherSuccess = Boolean((results[2] ?? [])[0]?.has_other_success);
+ const paymentUpdated = (results[3] ?? []).length > 0;
+ const orderUpdated = (results[4] ?? []).length > 0;
+ if (!paymentUpdated && locked.payment_status !== "success") {
+  throw new Error("Payment state could not be reconciled");
+ }
+ if (!orderUpdated && locked.order_payment_status !== "paid") {
+  throw new Error("Order payment state could not be reconciled");
+ }
+ const requiresRefund = locked.order_status === "cancelled" || hasOtherSuccess;
  return {
   status: "success",
   ...(requiresRefund ? {
    requires_refund: true,
-   reason: row.order_status === "cancelled" ? "order_cancelled_before_payment_confirmation" : "duplicate_successful_payment",
+   reason: locked.order_status === "cancelled" ? "order_cancelled_before_payment_confirmation" : "duplicate_successful_payment",
   } : {}),
  };
 }
-
 export async function initializePayment(c: Ctx) {
  if (!c.env.PAYSTACK_SECRET_KEY) return c.json({ detail: "Paystack is not configured" }, 503);
  const parsed = input.safeParse(await c.req.json().catch(() => null)); if (!parsed.success) return c.json({ detail: "A valid order_id is required" }, 422);
