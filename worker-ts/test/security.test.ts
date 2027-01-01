@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SignJWT } from "jose";
-import { verifyAccessToken } from "../src/security";
+import { verifyAccessToken, verifyPassword } from "../src/security";
 import type { Env } from "../src/env";
 
 const secret = "test-only-secret-with-at-least-32-bytes";
@@ -59,5 +59,20 @@ describe("access-token compatibility and validation", () => {
     const badTenant = await legacyPythonToken({ tenant_id: -1 });
     await expect(verifyAccessToken(badRole, env)).rejects.toThrow("Invalid access-token claims");
     await expect(verifyAccessToken(badTenant, env)).rejects.toThrow("Invalid access-token claims");
+  });
+});
+
+
+describe("Python Argon2id password-hash compatibility", () => {
+  const pythonHash = "$argon2id$v=19$m=19456,t=2,p=1$2rHUmgq1R7MQn0i4I0VxPA$xOkFze2ZARG5UXRAseWV2mzLmL0lV8ZmZF96zZZ9hyU";
+  const password = "test-password-for-python-hash-compatibility";
+
+  it("verifies a hash using the existing Python Argon2id parameters", async () => {
+    await expect(verifyPassword(password, pythonHash)).resolves.toBe(true);
+  });
+
+  it("rejects an incorrect password and unsupported hash schemes", async () => {
+    await expect(verifyPassword("incorrect-password", pythonHash)).resolves.toBe(false);
+    await expect(verifyPassword(password, "$2b$unsupported-bcrypt-hash")).resolves.toBe(false);
   });
 });
