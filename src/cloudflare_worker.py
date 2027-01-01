@@ -45,15 +45,9 @@ class HyperdriveASGIMiddleware:
             worker_env = scope.get("env")
             binding = getattr(worker_env, "HYPERDRIVE", None) if worker_env is not None else None
 
-            # Readiness uses asyncpg directly and does not use SQLAlchemy.
-            if scope.get("path") == "/ready":
-                scope["hyperdrive"] = binding
-                await self.application(scope, receive, send)
-                return
-
             # Initialization is quick and happens before request dispatch. The
             # application acquires this lock only around synchronous SQLAlchemy
-            # work, not around rate limiting, unrelated awaits or response send.
+            # work, including the short readiness query, not around unrelated awaits.
             try:
                 configure_hyperdrive(binding)
             except Exception:
