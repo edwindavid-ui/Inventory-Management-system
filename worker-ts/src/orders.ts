@@ -183,6 +183,9 @@ export async function addOrderItem(c: Ctx) {
 const updateItemSchema = z.object({ quantity: z.number().int().min(1).max(1000) });
 
 export async function updateOrderItem(c: Ctx) {
+  if (!["owner", "admin", "manager"].includes(c.get("identity").role)) {
+    return c.json({ detail: "Insufficient permissions to modify order items" }, 403);
+  }
   const orderId = Number(c.req.param("orderId"));
   const itemId = Number(c.req.param("itemId"));
   if (!Number.isSafeInteger(orderId) || orderId <= 0 || !Number.isSafeInteger(itemId) || itemId <= 0) {
@@ -267,6 +270,9 @@ export async function updateOrderItem(c: Ctx) {
 }
 
 export async function updateOrderStatus(c: Ctx) {
+  if (!["owner", "admin", "manager"].includes(c.get("identity").role)) {
+    return c.json({ detail: "Insufficient permissions to change order status" }, 403);
+  }
   const orderId = Number(c.req.param("orderId"));
   if (!Number.isSafeInteger(orderId) || orderId <= 0) return c.json({ detail: "Invalid order identifier" }, 422);
   const parsed = z.object({ status: statusSchema }).safeParse(await c.req.json().catch(() => null));
