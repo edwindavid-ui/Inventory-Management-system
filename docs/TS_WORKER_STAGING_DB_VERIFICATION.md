@@ -58,17 +58,24 @@ tenant-scoped visibility for the existing staging data. Tenant 2 currently has
 no seeded records, so a populated two-tenant cross-read/write test remains
 necessary.
 
-## Migration state requiring reconciliation
+## Migration history reconciliation
 
-The staging branch reports Alembic revision `20261231_0005`. The partial unique
-index `uq_payment_transactions_one_pending_per_order` is present, but it was
-previously created manually during the isolated rehearsal. Revision
-`20270101_0006` is therefore not yet recorded as applied on this branch.
+The partial unique index `uq_payment_transactions_one_pending_per_order`
+had been created manually on this isolated staging branch before Alembic
+revision `20270101_0006` was recorded. Before reconciling the history, a
+guarded check confirmed all of the following:
 
-Before declaring the staging schema migration-complete, reconcile this state
-using a controlled migration rehearsal so that Alembic history and actual
-schema state agree. Do not apply this to the production/default branch without
-explicit approval.
+- The branch was at revision `20261231_0005`.
+- The exact partial unique index on `(tenant_id, order_id)` for
+  `status = 'pending'` was present.
+- No duplicate pending payment attempts existed.
+
+Only after those checks, the staging branch's `alembic_version` record was
+advanced to `20270101_0006`; no application rows or index definitions were
+changed. A subsequent connection as `inventory_app` confirmed revision
+`20270101_0006`, the index's presence, and `rolsuper OR rolbypassrls = false`.
+
+The production/default branch was not touched.
 
 ## TypeScript route-to-PostgreSQL integration now in CI
 
