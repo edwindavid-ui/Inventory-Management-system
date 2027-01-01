@@ -251,20 +251,24 @@ jobs:
               )
               started = time.perf_counter()
               try:
+                  server_timing = ""
+              try:
                   with urllib.request.urlopen(req, timeout=12) as response:
                       status = response.status
                       payload = json.loads(response.read().decode("utf-8"))
+                      server_timing = response.headers.get("Server-Timing", "")
               except urllib.error.HTTPError as exc:
                   status = exc.code
                   payload = exc.read().decode("utf-8", "replace")
+                  server_timing = exc.headers.get("Server-Timing", "")
               elapsed_ms = (time.perf_counter() - started) * 1000
-              return status, payload, elapsed_ms
+              return status, payload, elapsed_ms, server_timing
 
           for path, expected, warning_ms in checks:
               # Warm the isolate before collecting latency samples.
               for attempt in range(5):
                   try:
-                      status, payload, _ = request(path)
+                      status, payload, _, _ = request(path)
                       if status == 200 and isinstance(payload, dict) and payload.get("status") == expected:
                           break
                   except Exception:
@@ -274,16 +278,21 @@ jobs:
                   time.sleep(2)
 
               samples = []
+              timing_headers = []
               for index in range(12):
-                  status, payload, elapsed_ms = request(path)
+                  status, payload, elapsed_ms, server_timing = request(path)
                   if status != 200 or not isinstance(payload, dict) or payload.get("status") != expected:
                       raise SystemExit(f"Live staging check failed: {path} returned HTTP {status}: {payload}")
                   samples.append(elapsed_ms)
+                  if server_timing:
+                      timing_headers.append(server_timing)
 
               ordered = sorted(samples)
               p95 = ordered[min(len(ordered) - 1, int(len(ordered) * 0.95))]
               median = statistics.median(samples)
               print(f"{path}: 12/12 passed; median={median:.1f}ms; p95={p95:.1f}ms; max={max(samples):.1f}ms")
+              if timing_headers:
+                  print(f"{path}: sample Server-Timing: {timing_headers[-1]}")
               if p95 > warning_ms:
                   print(f"::warning::{path} p95 {p95:.1f}ms exceeds the {warning_ms}ms performance watch threshold")
 
