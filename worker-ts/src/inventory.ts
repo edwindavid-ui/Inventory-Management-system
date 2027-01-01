@@ -119,3 +119,66 @@ export async function createCustomer(c: Ctx) {
   if (!rows[0]) return c.json({ detail: "Customer email already exists in this business" }, 409);
   return c.json(rows[0], 201);
 }
+
+const stockAdjustmentInput = z.object({
+  quantity_change: z.number().int().min(-1000).max(1000).refine(value => value !== 0),
+});
+
+export async function adjustStock(c: Ctx) {
+  if (!canWrite(c)) return forbidden(c);
+  const productId = Number(c.req.param("productId"));
+  if (!Number.isSafeInteger(productId) || productId <= 0) return validationError(c, "Invalid product identifier");
+  const parsed = stockAdjustmentInput.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return validationError(c, "quantity_change must be a non-zero integer between -1000 and 1000");
+  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+    WITH changed AS (
+      UPDATE products
+      SET quantity = quantity + ${parsed.data.quantity_change}
+      WHERE tenant_id = ${tenantId} AND id = ${productId}
+        AND quantity + ${parsed.data.quantity_change} >= 0
+      RETURNING id, tenant_id, name, quantity
+    ),
+    movement AS (
+      INSERT INTO stock_movements (
+        tenant_id, product_id, product_name, movement_type,
+        quantity_change, reference_type, reference_id, note
+      )
+      SELECT tenant_id, id, name, 'manual_adjustment',
+             ${parsed.data.quantity_change}, 'product', id,
+             'Manual stock adjustment'
+      FROM changed
+      RETURNING id, tenant_id, product_id, quantity_change, created_at
+    )
+    SELECT changed.id AS product_id, changed.name, changed.quantity,
+           movement.quantity_change, movement.created_at
+    FROM changed JOIN movement
+      ON movement.tenant_id = changed.tenant_id AND movement.product_id = changed.id
+  `);
+  if (!rows[0]) return c.json({ detail: "Product not found or adjustment would make stock negative" }, 409);
+  return c.json(rows[0]);
+}
+
+export async function listStockMovements(c: Ctx) {
+  const skipRaw = c.req.query("skip");
+  const limitRaw = c.req.query("limit");
+  const skip = skipRaw === undefined ? 0 : Number(skipRaw);
+  const limit = limitRaw === undefined ? 50 : Number(limitRaw);
+  if (!Number.isSafeInteger(skip) || skip < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+    return validationError(c, "Invalid pagination; limit must be between 1 and 100");
+  }
+  const productRaw = c.req.query("product_id");
+  const productId = productRaw === undefined ? null : Number(productRaw);
+  if (productRaw !== undefined && (!Number.isSafeInteger(productId) || (productId as number) <= 0)) {
+    return validationError(c, "Invalid product_id");
+  }
+  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+    SELECT id, product_id, product_name, movement_type, quantity_change,
+           reference_type, reference_id, note, created_at
+    FROM stock_movements
+    WHERE tenant_id = ${tenantId}
+      AND (${productId}::bigint IS NULL OR product_id = ${productId})
+    ORDER BY created_at DESC, id DESC
+    LIMIT ${limit} OFFSET ${skip}
+  `);
+  return c.json(rows);
+}
