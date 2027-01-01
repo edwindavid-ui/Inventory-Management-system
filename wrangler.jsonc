@@ -31,4 +31,5 @@
     "APP_ENV": "staging",
     "CLOUDFLARE_WORKERS": "1",
     "TRUST_PROXY_HEADERS": "true"
-  }}
+  }
+}
