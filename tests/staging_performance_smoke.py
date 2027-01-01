@@ -94,7 +94,7 @@ def ensure_representative_staging_data(token):
     if status != 200:
         raise SystemExit(f"Could not inspect staging products: HTTP {status}: {products}")
     product_by_name = {row.get("name"): row for row in products}
-    for index in range(1, 51):
+    # Keep the seed bounded: the Worker has a constrained per-isolate resource\n    # budget, and each synchronous ORM write incurs a Hyperdrive round trip.\n    # Twenty representative products are enough to exercise pagination and\n    # analytics without making the benchmark itself exhaust Worker resources.\n    for index in range(1, 21):
         name = f"Staging Performance Product {index:03d}"
         if name in product_by_name:
             continue
