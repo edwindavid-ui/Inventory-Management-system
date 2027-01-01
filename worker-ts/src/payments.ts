@@ -12,6 +12,71 @@ async function scoped<T>(c: Ctx, q: (sql: ReturnType<typeof database>, tenantId:
  return (r[1] ?? []) as T[];
 }
 const kobo = (v: unknown) => { const n = Number(v); if (!Number.isFinite(n) || n <= 0) return null; const x = Math.round((n + Number.EPSILON) * 100); return Number.isSafeInteger(x) ? x : null; };
+type Reconciliation = { status: "success" | "not_found" | "mismatch"; requires_refund?: boolean; reason?: string };
+
+async function reconcileVerifiedPayment(
+ env: Env, reference: string, amountKobo: number, currency: string,
+): Promise<Reconciliation> {
+ if (!Number.isSafeInteger(amountKobo) || amountKobo <= 0 || currency !== "NGN") {
+  return { status: "mismatch", reason: "amount_or_currency_mismatch" };
+ }
+ const sql = database(env);
+ const foundRows = await sql`SELECT payment_id, tenant_id FROM public.lookup_payment_webhook_reference(${reference})`;
+ const found = (foundRows[0] ?? null) as { payment_id: number; tenant_id: number } | null;
+ if (!found) return { status: "not_found" };
+ const results = await sql.transaction([
+  sql`SELECT set_config(${str("app.current_tenant_id")}, ${String(found.tenant_id)}, true)`,
+  sql`WITH locked AS MATERIALIZED (
+    SELECT pt.id, pt.order_id, pt.status AS payment_status, pt.amount,
+           o.status AS order_status, o.payment_status AS order_payment_status
+    FROM payment_transactions pt
+    JOIN orders o ON o.id = pt.order_id AND o.tenant_id = pt.tenant_id
+    WHERE pt.id = ${found.payment_id} AND pt.tenant_id = ${found.tenant_id}
+      AND pt.reference = ${reference} AND pt.provider = ${"paystack"}
+    FOR UPDATE OF pt, o
+  ), checked AS MATERIALIZED (
+    SELECT locked.*,
+      (locked.amount = (${amountKobo}::numeric / 100)) AS amount_matches,
+      EXISTS (
+        SELECT 1 FROM payment_transactions other
+        WHERE other.tenant_id = ${found.tenant_id}
+          AND other.order_id = locked.order_id
+          AND other.id <> locked.id AND other.status = ${"success"}
+      ) AS has_other_success
+    FROM locked
+  ), paid AS (
+    UPDATE payment_transactions pt SET status = ${"success"}
+    FROM checked c
+    WHERE pt.id = c.id AND pt.tenant_id = ${found.tenant_id}
+      AND c.amount_matches = TRUE AND c.payment_status <> ${"success"}
+    RETURNING pt.id, pt.order_id
+  ), order_paid AS (
+    UPDATE orders o SET payment_status = ${"paid"}
+    FROM paid p
+    WHERE o.id = p.order_id AND o.tenant_id = ${found.tenant_id}
+    RETURNING o.id
+  )
+  SELECT c.payment_status, c.order_status, c.order_payment_status,
+         c.amount_matches, c.has_other_success,
+         EXISTS (SELECT 1 FROM paid) AS newly_paid
+  FROM checked c`
+ ]);
+ const row = (results[1] ?? [])[0] as {
+  payment_status: string; order_status: string; order_payment_status: string;
+  amount_matches: boolean; has_other_success: boolean; newly_paid: boolean;
+ } | undefined;
+ if (!row) return { status: "not_found" };
+ if (!row.amount_matches) return { status: "mismatch", reason: "amount_mismatch" };
+ const requiresRefund = row.order_status === "cancelled" || row.has_other_success;
+ return {
+  status: "success",
+  ...(requiresRefund ? {
+   requires_refund: true,
+   reason: row.order_status === "cancelled" ? "order_cancelled_before_payment_confirmation" : "duplicate_successful_payment",
+  } : {}),
+ };
+}
+
 export async function initializePayment(c: Ctx) {
  if (!c.env.PAYSTACK_SECRET_KEY) return c.json({ detail: "Paystack is not configured" }, 503);
  const parsed = input.safeParse(await c.req.json().catch(() => null)); if (!parsed.success) return c.json({ detail: "A valid order_id is required" }, 422);
@@ -40,13 +105,21 @@ export async function initializePayment(c: Ctx) {
 export async function verifyPayment(c: Ctx) {
  const paystackSecret = c.env.PAYSTACK_SECRET_KEY; if (!paystackSecret) return c.json({ detail: "Paystack is not configured" }, 503);
  const reference = c.req.param("reference") ?? ""; if (!/^[A-Za-z0-9_-]{5,100}$/.test(reference)) return c.json({ detail: "Invalid reference" }, 422);
- const own = await scoped<any>(c, (q,t) => q`SELECT id,status FROM payment_transactions WHERE tenant_id=${t} AND reference=${reference} AND provider=${"paystack"} LIMIT 1`);
- if (!own[0]) return c.json({ detail: "Payment not found" }, 404); if (own[0].status === "success") return c.json({ reference, status: "success" });
+ const own = await scoped<{ id: number; status: string }>(c, (q,t) => q`SELECT id,status FROM payment_transactions WHERE tenant_id=${t} AND reference=${reference} AND provider=${"paystack"} LIMIT 1`);
+ if (!own[0]) return c.json({ detail: "Payment not found" }, 404);
+ if (own[0].status === "success") return c.json({ reference, status: "success" });
  let response: Response; try { response = await fetch(base + "/transaction/verify/" + encodeURIComponent(reference), { headers: { Authorization: "Bearer " + paystackSecret }, signal: AbortSignal.timeout(10000) }); } catch { return c.json({ detail: "Unable to contact Paystack" }, 502); }
  if (!response.ok) return c.json({ detail: "Paystack verification failed" }, 502);
- const result = await response.json().catch(() => null) as { status?: boolean; data?: { reference?: string; status?: string } } | null;
+ const result = await response.json().catch(() => null) as { status?: boolean; data?: { reference?: string; status?: string; amount?: number; currency?: string } } | null;
  const providerData = result?.data; if (!result?.status || !providerData || providerData.reference !== reference) return c.json({ detail: "Invalid Paystack verification response" }, 502);
- return c.json({ reference, status: providerData.status === "success" ? "provider_verified_reconciliation_required" : providerData.status ?? "pending" });
+ if (providerData.status !== "success") return c.json({ reference, status: providerData.status ?? "pending" });
+ if (typeof providerData.amount !== "number" || typeof providerData.currency !== "string") return c.json({ detail: "Paystack verification omitted amount or currency" }, 502);
+ try {
+  const reconciled = await reconcileVerifiedPayment(c.env, reference, providerData.amount, providerData.currency);
+  if (reconciled.status === "not_found") return c.json({ detail: "Payment not found" }, 404);
+  if (reconciled.status === "mismatch") return c.json({ detail: "Verified payment amount or currency does not match the recorded transaction" }, 409);
+  return c.json({ reference, status: "success", requires_refund: reconciled.requires_refund ?? false, ...(reconciled.reason ? { reason: reconciled.reason } : {}) });
+ } catch (e) { console.error("Payment reconciliation failed", e instanceof Error ? e.name : "unknown"); return c.json({ detail: "Payment verified by provider but database reconciliation failed; retry verification" }, 503); }
 }
 export async function paystackWebhook(c: Context<{ Bindings: Env }>) {
  const secret = c.env.PAYSTACK_WEBHOOK_SECRET ?? c.env.PAYSTACK_SECRET_KEY; if (!secret) return c.json({ detail: "Webhook is not configured" }, 503);
@@ -56,11 +129,35 @@ export async function paystackWebhook(c: Context<{ Bindings: Env }>) {
  const expected = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))); const supplied = new Uint8Array(signature.match(/.{2}/g)!.map(x => parseInt(x, 16))); let diff = 0; for (let i=0;i<64;i++) diff |= expected[i] ^ supplied[i];
  if (diff !== 0) return c.json({ detail: "Invalid webhook signature" }, 401);
  let event: unknown; try { event = JSON.parse(body); } catch { return c.json({ detail: "Invalid JSON" }, 400); }
- const parsed = z.object({ event: z.string(), data: z.object({ reference: z.string().min(5).max(100) }) }).safeParse(event);
+ const parsed = z.object({
+  event: z.string(),
+  data: z.object({
+   reference: z.string().min(5).max(100),
+   amount: z.number().int().positive().optional(),
+   currency: z.string().length(3).optional(),
+   status: z.string().optional(),
+  }),
+ }).safeParse(event);
  if (!parsed.success || !["charge.success","charge.failed"].includes(parsed.data.event)) return c.json({ message: "Event ignored" });
- const sql = database(c.env); const foundRows = await sql`SELECT payment_id,tenant_id FROM public.lookup_payment_webhook_reference(${parsed.data.data.reference})`; const found = (foundRows[0] ?? null) as { payment_id: number; tenant_id: number } | null;
- if (!found) return c.json({ message: "Unknown reference" });
- if (parsed.data.event === "charge.failed") await sql.transaction([sql`SELECT set_config(${str("app.current_tenant_id")}, ${String(found.tenant_id)}, true)`, sql`UPDATE payment_transactions SET status=${"failed"} WHERE tenant_id=${found.tenant_id} AND id=${found.payment_id} AND status=${"pending"}`]);
- if (parsed.data.event === "charge.success") return c.json({ detail: "Payment event recorded; amount/currency reconciliation must complete before order is marked paid" }, 202);
- return c.json({ message: "Failed payment recorded" });
+ const data = parsed.data.data;
+ if (parsed.data.event === "charge.failed") {
+  const sql = database(c.env);
+  const foundRows = await sql`SELECT payment_id,tenant_id FROM public.lookup_payment_webhook_reference(${data.reference})`;
+  const found = (foundRows[0] ?? null) as { payment_id: number; tenant_id: number } | null;
+  if (!found) return c.json({ message: "Unknown reference" }, 404);
+  await sql.transaction([
+   sql`SELECT set_config(${str("app.current_tenant_id")}, ${String(found.tenant_id)}, true)`,
+   sql`UPDATE payment_transactions SET status=${"failed"} WHERE tenant_id=${found.tenant_id} AND id=${found.payment_id} AND status=${"pending"}`,
+  ]);
+  return c.json({ message: "Failed payment recorded" });
+ }
+ if (typeof data.amount !== "number" || typeof data.currency !== "string" || data.status !== "success") {
+  return c.json({ detail: "Successful payment event is missing verified amount, currency, or status" }, 400);
+ }
+ try {
+  const reconciled = await reconcileVerifiedPayment(c.env, data.reference, data.amount, data.currency);
+  if (reconciled.status === "not_found") return c.json({ message: "Unknown reference" }, 404);
+  if (reconciled.status === "mismatch") return c.json({ detail: "Payment amount or currency mismatch; order remains unpaid" }, 409);
+  return c.json({ message: "Payment reconciled", requires_refund: reconciled.requires_refund ?? false, ...(reconciled.reason ? { reason: reconciled.reason } : {}) });
+ } catch (e) { console.error("Webhook reconciliation failed", e instanceof Error ? e.name : "unknown"); return c.json({ detail: "Reconciliation failed; provider may retry webhook" }, 503); }
 }
