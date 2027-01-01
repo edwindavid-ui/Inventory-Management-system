@@ -32,15 +32,15 @@ export async function initializePayment(c: Ctx) {
  } catch (e) { console.error("Payment initialization failed", e instanceof Error ? e.name : "unknown"); return c.json({ detail: "Unable to initialize payment" }, 503); }
 }
 export async function verifyPayment(c: Ctx) {
- if (!c.env.PAYSTACK_SECRET_KEY) return c.json({ detail: "Paystack is not configured" }, 503);
- const reference = c.req.param("reference"); if (!/^[A-Za-z0-9_-]{5,100}$/.test(reference)) return c.json({ detail: "Invalid reference" }, 422);
+ const paystackSecret = c.env.PAYSTACK_SECRET_KEY; if (!paystackSecret) return c.json({ detail: "Paystack is not configured" }, 503);
+ const reference = c.req.param("reference") ?? ""; if (!/^[A-Za-z0-9_-]{5,100}$/.test(reference)) return c.json({ detail: "Invalid reference" }, 422);
  const own = await scoped<any>(c, (q,t) => q`SELECT id,status FROM payment_transactions WHERE tenant_id=${t} AND reference=${reference} AND provider=${"paystack"} LIMIT 1`);
  if (!own[0]) return c.json({ detail: "Payment not found" }, 404); if (own[0].status === "success") return c.json({ reference, status: "success" });
- let response: Response; try { response = await fetch(base + "/transaction/verify/" + encodeURIComponent(reference), { headers: { Authorization: "Bearer " + c.env.PAYSTACK_SECRET_KEY }, signal: AbortSignal.timeout(10000) }); } catch { return c.json({ detail: "Unable to contact Paystack" }, 502); }
+ let response: Response; try { response = await fetch(base + "/transaction/verify/" + encodeURIComponent(reference), { headers: { Authorization: "Bearer " + paystackSecret }, signal: AbortSignal.timeout(10000) }); } catch { return c.json({ detail: "Unable to contact Paystack" }, 502); }
  if (!response.ok) return c.json({ detail: "Paystack verification failed" }, 502);
  const result = await response.json().catch(() => null) as { status?: boolean; data?: { reference?: string; status?: string } } | null;
- if (!result?.status || result.data?.reference !== reference) return c.json({ detail: "Invalid Paystack verification response" }, 502);
- return c.json({ reference, status: result.data.status === "success" ? "provider_verified_reconciliation_required" : result.data.status ?? "pending" });
+ const providerData = result?.data; if (!result?.status || !providerData || providerData.reference !== reference) return c.json({ detail: "Invalid Paystack verification response" }, 502);
+ return c.json({ reference, status: providerData.status === "success" ? "provider_verified_reconciliation_required" : providerData.status ?? "pending" });
 }
 export async function paystackWebhook(c: Context<{ Bindings: Env }>) {
  const secret = c.env.PAYSTACK_WEBHOOK_SECRET ?? c.env.PAYSTACK_SECRET_KEY; if (!secret) return c.json({ detail: "Webhook is not configured" }, 503);
