@@ -225,4 +225,4 @@ jobs:
 
       - name: Deploy Worker to the Neon staging branch
         if: steps.credentials.outputs.ready == 'true'
-        run: uv run pywrangler deploy --yes
+        run: uv run pywrangler deploy
