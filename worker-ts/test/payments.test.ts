@@ -54,6 +54,42 @@ async function sign(body: string, secret: string): Promise<string> {
   return Array.from(signature, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+describe("Paystack webhook secret rotation", () => {
+  it("accepts a signature made with the configured previous webhook secret", async () => {
+    const body = JSON.stringify({ event: "charge.failed", data: { reference: "PAY-ROTATE-001" } });
+    const signature = await sign(body, "previous-webhook-secret");
+    const rotatedEnv = {
+      ...env,
+      PAYSTACK_WEBHOOK_SECRET: "current-webhook-secret",
+      PAYSTACK_WEBHOOK_SECRET_PREVIOUS: "previous-webhook-secret",
+    } as never;
+    const response = await app.request("/payments/webhook", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-paystack-signature": signature },
+      body,
+    }, rotatedEnv);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ message: "Unknown reference" });
+    expect(vi.mocked(database)).toHaveBeenCalled();
+  });
+
+  it("rejects a signature that matches neither the current nor previous secret", async () => {
+    const body = JSON.stringify({ event: "charge.failed", data: { reference: "PAY-ROTATE-002" } });
+    const signature = await sign(body, "retired-webhook-secret");
+    const rotatedEnv = {
+      ...env,
+      PAYSTACK_WEBHOOK_SECRET: "current-webhook-secret",
+      PAYSTACK_WEBHOOK_SECRET_PREVIOUS: "previous-webhook-secret",
+    } as never;
+    const response = await app.request("/payments/webhook", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-paystack-signature": signature },
+      body,
+    }, rotatedEnv);
+    expect(response.status).toBe(401);
+  });
+});
+
 describe("Paystack webhook reconciliation guards", () => {
   it("rejects a signed success event with a non-NGN currency before database access", async () => {
     const body = JSON.stringify({
