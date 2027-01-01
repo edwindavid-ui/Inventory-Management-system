@@ -193,3 +193,157 @@ export async function listStockMovements(c: Ctx) {
   `);
   return c.json(rows);
 }
+
+
+const supplierInput = z.object({
+  name: z.string().trim().min(2).max(120),
+  email: z.string().email().max(255).transform(v => v.trim().toLowerCase()),
+  phone: z.string().trim().min(3).max(30),
+  address: z.string().trim().max(255).nullable().optional(),
+});
+const productUpdateInput = productInput.partial().refine(value => Object.keys(value).length > 0);
+const customerUpdateInput = customerInput.partial().refine(value => Object.keys(value).length > 0);
+
+export async function getProduct(c: Ctx) {
+  const productId = Number(c.req.param("productId"));
+  if (!Number.isSafeInteger(productId) || productId <= 0) return validationError(c, "Invalid product identifier");
+  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+    SELECT id, name, quantity, price, category_id, supplier_id
+    FROM products WHERE tenant_id = ${tenantId} AND id = ${productId}
+  `);
+  if (!rows[0]) return c.json({ detail: "Product not found" }, 404);
+  return c.json(rows[0]);
+}
+
+export async function updateProduct(c: Ctx) {
+  if (!canWrite(c)) return forbidden(c);
+  const productId = Number(c.req.param("productId"));
+  if (!Number.isSafeInteger(productId) || productId <= 0) return validationError(c, "Invalid product identifier");
+  const parsed = productUpdateInput.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return validationError(c, parsed.error.message);
+  const p = parsed.data;
+  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+    UPDATE products
+    SET name = COALESCE(${p.name ?? null}, name),
+        price = COALESCE(${p.price ?? null}, price),
+        category_id = CASE WHEN ${p.category_id === undefined} THEN category_id ELSE ${p.category_id ?? null} END,
+        supplier_id = CASE WHEN ${p.supplier_id === undefined} THEN supplier_id ELSE ${p.supplier_id ?? null} END
+    WHERE tenant_id = ${tenantId} AND id = ${productId}
+      AND (${p.category_id ?? null}::bigint IS NULL OR EXISTS (
+        SELECT 1 FROM categories c WHERE c.tenant_id = ${tenantId} AND c.id = ${p.category_id ?? null}
+      ))
+      AND (${p.supplier_id === undefined || p.supplier_id === null} OR EXISTS (
+        SELECT 1 FROM suppliers s WHERE s.tenant_id = ${tenantId} AND s.id = ${p.supplier_id ?? null}
+      ))
+    RETURNING id, name, quantity, price, category_id, supplier_id
+  `);
+  if (!rows[0]) return c.json({ detail: "Product not found or category/supplier is not in this business" }, 404);
+  return c.json(rows[0]);
+}
+
+export async function getCustomer(c: Ctx) {
+  const customerId = Number(c.req.param("customerId"));
+  if (!Number.isSafeInteger(customerId) || customerId <= 0) return validationError(c, "Invalid customer identifier");
+  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+    SELECT id, full_name, email, phone, address
+    FROM customers WHERE tenant_id = ${tenantId} AND id = ${customerId}
+  `);
+  if (!rows[0]) return c.json({ detail: "Customer not found" }, 404);
+  return c.json(rows[0]);
+}
+
+export async function updateCustomer(c: Ctx) {
+  if (!canWrite(c)) return forbidden(c);
+  const customerId = Number(c.req.param("customerId"));
+  if (!Number.isSafeInteger(customerId) || customerId <= 0) return validationError(c, "Invalid customer identifier");
+  const parsed = customerUpdateInput.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return validationError(c, parsed.error.message);
+  const p = parsed.data;
+  try {
+    const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+      UPDATE customers
+      SET full_name = COALESCE(${p.full_name ?? null}, full_name),
+          email = COALESCE(${p.email ?? null}, email),
+          phone = CASE WHEN ${p.phone === undefined} THEN phone ELSE ${p.phone ?? null} END,
+          address = CASE WHEN ${p.address === undefined} THEN address ELSE ${p.address ?? null} END
+      WHERE tenant_id = ${tenantId} AND id = ${customerId}
+      RETURNING id, full_name, email, phone, address
+    `);
+    if (!rows[0]) return c.json({ detail: "Customer not found" }, 404);
+    return c.json(rows[0]);
+  } catch (error) {
+    const code = typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code) : "";
+    if (code === "23505") return c.json({ detail: "Customer email already exists in this business" }, 409);
+    throw error;
+  }
+}
+
+export async function listSuppliers(c: Ctx) {
+  const page = parsePagination(c);
+  if (!page) return validationError(c, "Invalid pagination; skip must be non-negative and limit must be between 1 and 100");
+  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+    SELECT id, name, email, phone, address FROM suppliers
+    WHERE tenant_id = ${tenantId} ORDER BY id DESC LIMIT ${page.limit} OFFSET ${page.skip}
+  `);
+  return c.json(rows);
+}
+
+export async function createSupplier(c: Ctx) {
+  if (!canWrite(c)) return forbidden(c);
+  const parsed = supplierInput.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return validationError(c, parsed.error.message);
+  const p = parsed.data;
+  try {
+    const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+      INSERT INTO suppliers (tenant_id, name, email, phone, address)
+      VALUES (${tenantId}, ${p.name}, ${p.email}, ${p.phone}, ${p.address ?? null})
+      RETURNING id, name, email, phone, address
+    `);
+    return c.json(rows[0], 201);
+  } catch (error) {
+    const code = typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code) : "";
+    if (code === "23505") return c.json({ detail: "Supplier email already exists in this business" }, 409);
+    throw error;
+  }
+}
+
+export async function getSupplier(c: Ctx) {
+  const supplierId = Number(c.req.param("supplierId"));
+  if (!Number.isSafeInteger(supplierId) || supplierId <= 0) return validationError(c, "Invalid supplier identifier");
+  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+    SELECT id, name, email, phone, address FROM suppliers
+    WHERE tenant_id = ${tenantId} AND id = ${supplierId}
+  `);
+  if (!rows[0]) return c.json({ detail: "Supplier not found" }, 404);
+  return c.json(rows[0]);
+}
+
+export async function updateSupplier(c: Ctx) {
+  if (!canWrite(c)) return forbidden(c);
+  const supplierId = Number(c.req.param("supplierId"));
+  if (!Number.isSafeInteger(supplierId) || supplierId <= 0) return validationError(c, "Invalid supplier identifier");
+  const parsed = supplierInput.partial().refine(value => Object.keys(value).length > 0)
+    .safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return validationError(c, parsed.error.message);
+  const p = parsed.data;
+  try {
+    const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+      UPDATE suppliers
+      SET name = COALESCE(${p.name ?? null}, name),
+          email = COALESCE(${p.email ?? null}, email),
+          phone = COALESCE(${p.phone ?? null}, phone),
+          address = CASE WHEN ${p.address === undefined} THEN address ELSE ${p.address ?? null} END
+      WHERE tenant_id = ${tenantId} AND id = ${supplierId}
+      RETURNING id, name, email, phone, address
+    `);
+    if (!rows[0]) return c.json({ detail: "Supplier not found" }, 404);
+    return c.json(rows[0]);
+  } catch (error) {
+    const code = typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code) : "";
+    if (code === "23505") return c.json({ detail: "Supplier email already exists in this business" }, 409);
+    throw error;
+  }
+}
