@@ -7,7 +7,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "dev": "wrangler dev --config wrangler.jsonc",
-    "deploy": "wrangler deploy --config wrangler.jsonc"
+    "deploy": "wrangler deploy --config wrangler.jsonc",
+    "test:integration": "vitest run test/postgres.integration.test.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.2",
