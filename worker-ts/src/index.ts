@@ -3,6 +3,8 @@ import { cors } from "hono/cors";
 import type { AppVariables, Env } from "./env";
 import { database } from "./db";
 import { loadActiveIdentity } from "./security";
+import { authRoutes, logoutSession } from "./auth";
+import { z } from "zod";
 import { listProducts, createProduct, listCategories, createCategory, listCustomers, createCustomer } from "./inventory";
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -27,6 +29,9 @@ app.use("*", async (c, next) => {
 
 app.get("/", (c) => c.json({ message: "Inventory Management API v2" }));
 app.get("/health", (c) => c.json({ status: "ok", version: "2.0.0" }));
+
+// Public authentication endpoints; tenant identity is established only by login/refresh.
+app.route("/auth", authRoutes);
 
 app.get("/ready", async (c) => {
   try {
@@ -64,7 +69,7 @@ app.post("/v2/categories", createCategory);
 app.get("/v2/customers", listCustomers);
 app.post("/v2/customers", createCustomer);
 
-app.get("/v2/me", (c) => {
+app.post("/v2/auth/logout", async (c) => {\n  const body = z.object({ refresh_token: z.string().min(32).max(256) }).safeParse(await c.req.json().catch(() => null));\n  if (!body.success) return c.json({ detail: "Invalid refresh token" }, 422);\n  const identity = c.get("identity");\n  try {\n    await logoutSession(c.env, identity.userId, identity.tenantId, body.data.refresh_token);\n    return c.json({ message: "Session revoked" });\n  } catch {\n    return c.json({ detail: "Unable to revoke session" }, 503);\n  }\n});\n\napp.get("/v2/me", (c) => {
   const identity = c.get("identity");
   return c.json({
     user: { id: identity.userId, email: identity.email },
