@@ -536,6 +536,7 @@ def inventory_depletion_forecast(
 @router.get("/stock-movements")
 def stock_movement_history(
     product_id: int | None = Query(default=None, gt=0),
+    skip: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
 ):
@@ -545,10 +546,12 @@ def stock_movement_history(
     movements = query.order_by(
         models.StockMovementModel.created_at.desc(),
         models.StockMovementModel.id.desc(),
-    ).limit(limit).all()
+    ).offset(skip).limit(limit).all()
 
     return {
         "count": len(movements),
+        "skip": skip,
+        "limit": limit,
         "movements": [
             {
                 "id": item.id,
