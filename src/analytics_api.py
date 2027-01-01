@@ -56,6 +56,13 @@ def analytics_dashboard(
 
     # Keep dashboard reads set-based: one product aggregate, one customer count,
     # one grouped order/payment-status aggregate, and one payment aggregate.
+    # Combine product and customer aggregates into one database round trip.
+    # Hyperdrive/Worker request latency is dominated by connection/query
+    # round trips rather than PostgreSQL execution time, so avoid issuing
+    # independent scalar queries for metrics that can safely share a SELECT.
+    customer_count_subquery = db.query(
+        func.count(models.CustomerModel.id)
+    ).scalar_subquery()
     product_metrics = db.query(
         func.count(models.ProductModel.id),
         func.coalesce(
@@ -68,10 +75,9 @@ def analytics_dashboard(
         func.count(models.ProductModel.id).filter(
             models.ProductModel.quantity <= 0,
         ),
+        customer_count_subquery,
     ).one()
-    customer_count = db.query(
-        func.count(models.CustomerModel.id)
-    ).scalar() or 0
+    customer_count = int(product_metrics[4] or 0)
 
     order_rows = db.query(
         models.OrderModel.status,
@@ -95,6 +101,8 @@ def analytics_dashboard(
             if payment_status == "paid":
                 cancelled_paid_orders += int(count)
 
+    # Keep the duplicate-payment aggregate as a scalar subquery in the
+    # payment metrics SELECT instead of opening a separate DB round trip.
     duplicate_successful_orders = db.query(
         models.PaymentTransactionModel.order_id
     ).filter(
