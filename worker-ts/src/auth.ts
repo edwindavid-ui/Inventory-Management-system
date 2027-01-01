@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { argon2id } from "hash-wasm";
+import { verifyPassword } from "./security";
 import { database } from "./db";
 import { signAccessToken } from "./security";
 import type { Env } from "./env";
@@ -34,7 +35,7 @@ async function hashRefreshToken(token: string): Promise<string> {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function hashPassword(password: string): Promise<string> {
+export async function hashPassword(password: string): Promise<string> {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const encoded = await argon2id({
     password, salt, parallelism: 1, iterations: 2, memorySize: 19456,
@@ -136,7 +137,7 @@ auth.post("/login", async (c) => {
     tenant_id:number; tenant_name:string; slug:string; tenant_active:boolean;
     role:Role|null; membership_active:boolean|null;
   }|undefined;
-  if (!row || !row.user_active || !row.tenant_active || !(await import("./security")).then(m => m.verifyPassword(p.password, row.password_hash))) {
+  if (!row || !row.user_active || !row.tenant_active || !(await verifyPassword(p.password, row.password_hash))) {
     return c.json({ detail: "Invalid email, password, or business" }, 401);
   }
   if (!row.membership_active || !row.role) {
