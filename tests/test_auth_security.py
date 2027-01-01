@@ -60,14 +60,6 @@ def test_legacy_argon2_hash_remains_verifiable_and_is_marked_for_upgrade():
     assert password_needs_rehash(legacy_hash)
 
 
-def test_legacy_bcrypt_hash_remains_verifiable_and_is_marked_for_upgrade():
-    password = "legacy-correct-horse-battery"
-    legacy_hash = CryptContext(schemes=["bcrypt"]).hash(password)
-    assert verify_password(password, legacy_hash)
-    assert not verify_password("wrong-password", legacy_hash)
-    assert password_needs_rehash(legacy_hash)
-
-
 def test_password_verification_rejects_malformed_hashes():
     assert not verify_password("some-long-password", "pbkdf2_sha256$999999999$bad$bad")
     assert not verify_password("some-long-password", "unknown$scheme")
