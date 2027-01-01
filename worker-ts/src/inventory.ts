@@ -201,7 +201,7 @@ const supplierInput = z.object({
   phone: z.string().trim().min(3).max(30),
   address: z.string().trim().max(255).nullable().optional(),
 });
-const productUpdateInput = productInput.partial().refine(value => Object.keys(value).length > 0);
+const productUpdateInput = z.object({\n  name: productInput.shape.name.optional(),\n  price: productInput.shape.price.optional(),\n  category_id: productInput.shape.category_id.optional(),\n  supplier_id: productInput.shape.supplier_id,\n}).refine(value => Object.keys(value).length > 0);
 const customerUpdateInput = customerInput.partial().refine(value => Object.keys(value).length > 0);
 
 export async function getProduct(c: Ctx) {
