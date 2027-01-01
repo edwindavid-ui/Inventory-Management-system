@@ -233,31 +233,37 @@ def health_check():
 
 
 @app.get("/ready")
-def readiness_check(db: Session = Depends(get_db)):
+async def readiness_check():
+    # Keep this synchronous SQLAlchemy operation on the Worker event loop.
+    # Cloudflare's per-isolate lock in cloudflare_worker.py serializes it safely.
+    db = SessionLocal()
     try:
-        db.execute(text("SELECT 1"))
-    except Exception:
-        raise HTTPException(status_code=503, detail="Database is not ready")
-
-    if os.getenv("APP_ENV", "development").lower() == "production":
-        redis_url = os.getenv("REDIS_URL")
-        if not redis_url:
-            raise HTTPException(status_code=503, detail="Redis is required in production")
-        if Redis is None:
-            raise HTTPException(status_code=503, detail="Redis client is unavailable in this runtime")
-        client = Redis.from_url(
-            redis_url,
-            socket_connect_timeout=1,
-            socket_timeout=1,
-        )
         try:
-            client.ping()
+            db.execute(text("SELECT 1"))
         except Exception:
-            raise HTTPException(status_code=503, detail="Redis is not ready")
-        finally:
-            client.close()
+            raise HTTPException(status_code=503, detail="Database is not ready")
 
-    return {"status": "ready"}
+        if os.getenv("APP_ENV", "development").lower() == "production":
+            redis_url = os.getenv("REDIS_URL")
+            if not redis_url:
+                raise HTTPException(status_code=503, detail="Redis is required in production")
+            if Redis is None:
+                raise HTTPException(status_code=503, detail="Redis client is unavailable in this runtime")
+            client = Redis.from_url(
+                redis_url,
+                socket_connect_timeout=1,
+                socket_timeout=1,
+            )
+            try:
+                client.ping()
+            except Exception:
+                raise HTTPException(status_code=503, detail="Redis is not ready")
+            finally:
+                client.close()
+
+        return {"status": "ready"}
+    finally:
+        db.close()
 
 def record_stock_movement(
     db: Session,
