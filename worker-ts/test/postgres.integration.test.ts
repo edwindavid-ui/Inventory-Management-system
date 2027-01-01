@@ -349,4 +349,79 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
     );
     expect(state.rows[0]).toEqual({ quantity: 4, status: "cancelled", restorations: "1" });
   }, 30000);
+
+  it("serializes payment confirmation against concurrent cancellation and item edits", async () => {
+    const productId = await createProduct("Payment-order race product", 5);
+    const orderId = await createOrder();
+    const add = await request(`/v2/orders/${orderId}/items`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ product_id: productId, quantity: 1 }),
+    });
+    expect(add.status).toBe(201);
+    const itemId = (await add.json() as { id: number }).id;
+
+    const reference = "TS-RACE-" + crypto.randomUUID().replaceAll("-", "");
+    await admin.query(
+      "INSERT INTO payment_transactions(tenant_id, order_id, reference, amount, provider, status) VALUES ($1, $2, $3, 1250.50, 'paystack', 'pending')",
+      [tenantId, orderId, reference],
+    );
+
+    const body = JSON.stringify({
+      event: "charge.success",
+      data: { reference, amount: 125050, currency: "NGN", status: "success" },
+    });
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode("integration-paystack-secret"),
+      { name: "HMAC", hash: "SHA-512" },
+      false,
+      ["sign"],
+    );
+    const signatureBytes = new Uint8Array(
+      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)),
+    );
+    const signature = Array.from(signatureBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+    const [webhook, cancellation, itemEdit] = await Promise.all([
+      app.request("/payments/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-paystack-signature": signature },
+        body,
+      }, env),
+      request(`/v2/orders/${orderId}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "cancelled" }),
+      }),
+      request(`/v2/orders/${orderId}/items/${itemId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ quantity: 2 }),
+      }),
+    ]);
+
+    expect(webhook.status).toBe(200);
+    expect(cancellation.status).toBe(409);
+    expect(itemEdit.status).toBe(409);
+
+    const state = await admin.query(
+      `SELECT o.status, o.payment_status, pt.status AS transaction_status,
+              p.quantity, oi.quantity AS item_quantity
+       FROM orders o
+       JOIN payment_transactions pt ON pt.tenant_id=o.tenant_id AND pt.order_id=o.id
+       JOIN order_items oi ON oi.tenant_id=o.tenant_id AND oi.order_id=o.id
+       JOIN products p ON p.tenant_id=oi.tenant_id AND p.id=oi.product_id
+       WHERE o.tenant_id=$1 AND o.id=$2 AND pt.reference=$3`,
+      [tenantId, orderId, reference],
+    );
+    expect(state.rows).toEqual([{
+      status: "pending",
+      payment_status: "paid",
+      transaction_status: "success",
+      quantity: 4,
+      item_quantity: 1,
+    }]);
+  }, 30000);
+
 });
