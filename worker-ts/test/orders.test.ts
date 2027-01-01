@@ -18,11 +18,29 @@ describe("tenant order route protection", () => {
     expect(response.status).toBe(401);
   });
 
-  it("requires a bearer token before updating an order item", async () => {\n    const response = await app.request("/v2/orders/1/items/1", {\n      method: "PATCH",\n      headers: { "Content-Type": "application/json" },\n      body: JSON.stringify({ quantity: 2 }),\n    }, testEnv);\n    expect(response.status).toBe(401);\n  });\n\n  it("requires a bearer token before changing order status", async () => {\n    const response = await app.request("/v2/orders/1/status", {\n      method: "PATCH",\n      headers: { "Content-Type": "application/json" },\n      body: JSON.stringify({ status: "cancelled" }),\n    }, testEnv);\n    expect(response.status).toBe(401);\n  });\n\n  it("requires a bearer token before reserving stock for an order item", async () => {
+  it("requires a bearer token before reserving stock for an order item", async () => {
     const response = await app.request("/v2/orders/1/items", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ product_id: 1, quantity: 1 }),
+    }, testEnv);
+    expect(response.status).toBe(401);
+  });
+
+  it("requires a bearer token before updating an order item", async () => {
+    const response = await app.request("/v2/orders/1/items/1", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ quantity: 2 }),
+    }, testEnv);
+    expect(response.status).toBe(401);
+  });
+
+  it("requires a bearer token before changing order status", async () => {
+    const response = await app.request("/v2/orders/1/status", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "cancelled" }),
     }, testEnv);
     expect(response.status).toBe(401);
   });
