@@ -45,9 +45,21 @@ class HyperdriveASGIMiddleware:
             worker_env = scope.get("env")
             binding = getattr(worker_env, "HYPERDRIVE", None) if worker_env is not None else None
 
-            # Initialization is quick and happens before request dispatch. The
-            # application acquires this lock only around synchronous SQLAlchemy
-            # work, including the short readiness query, not around unrelated awaits.
+            # Readiness is a short asyncpg/Hyperdrive probe, not an ORM request.
+            # Keep it independent of the synchronous SQLAlchemy lock so health
+            # checks can run concurrently without blocking tenant API traffic.
+            if scope.get("path") == "/ready":
+                if binding is None:
+                    from starlette.responses import PlainTextResponse
+                    response = PlainTextResponse("Database binding is not configured", status_code=503)
+                    await response(scope, receive, send)
+                    return
+                scope["hyperdrive"] = binding
+                await self.application(scope, receive, send)
+                return
+
+            # SQLAlchemy remains synchronous and is serialized for Cloudflare's
+            # Python Worker runtime. RLS and tenant-scoped ORM behavior are unchanged.
             try:
                 configure_hyperdrive(binding)
             except Exception:
