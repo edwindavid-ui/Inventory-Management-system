@@ -109,7 +109,9 @@ def verify_password(password: str, password_hash: str) -> bool:
     if password_hash.startswith(("$argon2", "$2a$", "$2b$", "$2y$")):
         try:
             return _get_legacy_password_context().verify(password, password_hash)
-        except (ValueError, TypeError):
+        except Exception:
+            # Missing optional legacy backends and malformed hashes must fail
+            # closed rather than turn an invalid credential into HTTP 500.
             return False
     return False
 
