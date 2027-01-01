@@ -226,3 +226,66 @@ jobs:
       - name: Deploy Worker to the Neon staging branch
         if: steps.credentials.outputs.ready == 'true'
         run: uv run pywrangler deploy
+
+      - name: Verify live staging health, readiness, and latency
+        if: steps.credentials.outputs.ready == 'true'
+        env:
+          STAGING_API_URL: https://inventory-management-api.princendukaihe799.workers.dev
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          import statistics
+          import time
+          import urllib.error
+          import urllib.request
+
+          base = os.environ["STAGING_API_URL"].rstrip("/")
+          checks = (("/health", "ok", 750), ("/ready", "ready", 1500))
+
+          def request(path):
+              req = urllib.request.Request(
+                  base + path,
+                  headers={"Accept": "application/json", "User-Agent": "inventory-staging-smoke/1.0"},
+              )
+              started = time.perf_counter()
+              try:
+                  with urllib.request.urlopen(req, timeout=12) as response:
+                      status = response.status
+                      payload = json.loads(response.read().decode("utf-8"))
+              except urllib.error.HTTPError as exc:
+                  status = exc.code
+                  payload = exc.read().decode("utf-8", "replace")
+              elapsed_ms = (time.perf_counter() - started) * 1000
+              return status, payload, elapsed_ms
+
+          for path, expected, warning_ms in checks:
+              # Warm the isolate before collecting latency samples.
+              for attempt in range(5):
+                  try:
+                      status, payload, _ = request(path)
+                      if status == 200 and isinstance(payload, dict) and payload.get("status") == expected:
+                          break
+                  except Exception:
+                      pass
+                  if attempt == 4:
+                      raise SystemExit(f"Live staging check failed: {path} did not become healthy")
+                  time.sleep(2)
+
+              samples = []
+              for index in range(12):
+                  status, payload, elapsed_ms = request(path)
+                  if status != 200 or not isinstance(payload, dict) or payload.get("status") != expected:
+                      raise SystemExit(f"Live staging check failed: {path} returned HTTP {status}: {payload}")
+                  samples.append(elapsed_ms)
+
+              ordered = sorted(samples)
+              p95 = ordered[min(len(ordered) - 1, int(len(ordered) * 0.95))]
+              median = statistics.median(samples)
+              print(f"{path}: 12/12 passed; median={median:.1f}ms; p95={p95:.1f}ms; max={max(samples):.1f}ms")
+              if p95 > warning_ms:
+                  print(f"::warning::{path} p95 {p95:.1f}ms exceeds the {warning_ms}ms performance watch threshold")
+
+          print("Live /ready passed against the deployed Worker; this includes the configured Hyperdrive SELECT 1 readiness check.")
+          PY
