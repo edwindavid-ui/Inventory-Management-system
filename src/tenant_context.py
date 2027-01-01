@@ -78,14 +78,22 @@ def apply_tenant_query_filters(execute_state):
         return
 
     statement = execute_state.statement
+    # Apply ORM defense-in-depth only to mapped models involved in this
+    # statement. Adding ten unrelated loader criteria to every query bloats
+    # SQL compilation and cache keys; PostgreSQL RLS remains authoritative.
+    statement_models = {
+        mapper.class_
+        for mapper in execute_state.all_mappers
+    }
     for model in TENANT_MODELS:
-        statement = statement.options(
-            with_loader_criteria(
-                model,
-                lambda entity: entity.tenant_id == tenant_id,
-                include_aliases=True,
+        if model in statement_models:
+            statement = statement.options(
+                with_loader_criteria(
+                    model,
+                    lambda entity: entity.tenant_id == tenant_id,
+                    include_aliases=True,
+                )
             )
-        )
     execute_state.statement = statement
 
 
