@@ -2,7 +2,7 @@ from sqlalchemy import Column, Integer, String, Float, ForeignKey
 from sqlalchemy.orm import relationship
 from database import Base
 from sqlalchemy import Column, Integer, String, Float, Numeric, ForeignKey, DateTime, func, CheckConstraint
-from sqlalchemy import Boolean, UniqueConstraint, ForeignKeyConstraint, Index, true, false
+from sqlalchemy import Boolean, UniqueConstraint, ForeignKeyConstraint, Index, true, false, text
 
 class TenantModel(Base):
     __tablename__ = "tenants"
@@ -239,6 +239,7 @@ class PaymentTransactionModel(Base):
         Index("ix_payment_transactions_tenant_status", "tenant_id", "status"),
         Index("ix_payment_transactions_tenant_status_created", "tenant_id", "status", "created_at"),
         Index("ix_payment_transactions_tenant_order", "tenant_id", "order_id"),
+        Index("uq_payment_transactions_one_pending_per_order", "tenant_id", "order_id", unique=True, postgresql_where=text("status = 'pending'")),
     )
 
     id = Column(Integer, primary_key=True, index=True)
