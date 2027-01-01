@@ -108,18 +108,25 @@ the Cloudflare Workers runtime or a request against the Neon staging endpoint.
 
 A read-only Cloudflare API inventory confirmed that
 `inventory-management-api-v2-staging` does not yet exist as a deployed
-Worker. The deployed `inventory-management-api` is a separate Python Worker;
+Worker. The deployment attempt in CI was skipped because the repository does
+not have the `CLOUDFLARE_API_TOKEN` Actions secret configured. The CI log
+explicitly shows the token environment variable was empty; no deployment API
+request was made. The deployed `inventory-management-api` is a separate Python Worker;
 its staging settings reference the same Hyperdrive configuration, but that
 does not validate the TypeScript Worker runtime.
 
 The TypeScript Worker dry-run build passed in CI and reported the intended
-Hyperdrive and rate-limit bindings. A dry-run is not a deployment or an HTTP
-runtime test. No TypeScript Worker deployment was performed.
+Hyperdrive and rate-limit bindings. CI also uploaded a verified bundle artifact
+(`inventory-management-api-v2-staging-bundle`). A dry-run is not a deployment
+or an HTTP runtime test. No TypeScript Worker deployment was performed.
 
 ## What remains
 
-- Obtain explicit approval to create/deploy the separate TypeScript staging
-  Worker, which will expose a staging workers.dev endpoint.
+- Add a narrowly scoped `CLOUDFLARE_API_TOKEN` repository Actions secret with
+  permission to deploy Workers in the target Cloudflare account. The user has
+  approved staging deployment; the current blocker is missing CI credentials.
+- Re-run the TypeScript Worker workflow after the secret is configured, then
+  verify that the separate staging Worker is actually present in Cloudflare.
 - Run the TypeScript Worker inside Cloudflare against the isolated Neon
   staging branch and verify `/health` and `/ready`.
 - Verify authentication, tenant isolation, and inventory/order/payment flows
