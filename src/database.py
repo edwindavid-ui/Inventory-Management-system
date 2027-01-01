@@ -80,12 +80,8 @@ def configure_hyperdrive(binding):
     password = str(binding.password)
     database = str(binding.database)
 
-    # Psycopg 3 is an officially supported Hyperdrive Python Worker driver.
-    # Unlike pg8000's SCRAM dependency chain (which imports scramp/asn1crypto
-    # during authentication and can exhaust the Worker CPU budget), Psycopg
-    # keeps SCRAM handling inside its own driver implementation.
     url = URL.create(
-        drivername="postgresql+psycopg",
+        drivername="postgresql+pg8000",
         username=username,
         password=password,
         host=host,
@@ -96,7 +92,7 @@ def configure_hyperdrive(binding):
         url,
         poolclass=NullPool,
         pool_pre_ping=False,
-        connect_args={"sslmode": "disable"},
+        connect_args={"ssl_context": None},
     )
     _engine_mode = "cloudflare_hyperdrive"
     SessionLocal.configure(bind=engine)
