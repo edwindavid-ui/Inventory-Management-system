@@ -7,6 +7,7 @@ import os
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
+from sqlalchemy import and_
 from sqlalchemy.exc import IntegrityError
 
 import models
@@ -145,10 +146,26 @@ def register(payload: RegisterRequest, db: Session = Depends(get_auth_db)):
 @router.post("/login")
 def login(payload: LoginRequest, db: Session = Depends(get_auth_db)):
     email = str(payload.email).strip().lower()
-    user = db.query(models.UserModel).filter(models.UserModel.email == email).first()
-    tenant = db.query(models.TenantModel).filter(
-        models.TenantModel.slug == payload.business_slug
-    ).first()
+    # Resolve the account, business and active membership in one indexed SQL
+    # round trip. The outer join preserves the existing distinction between
+    # invalid credentials (401) and a valid account without business access (403).
+    user, tenant, membership = db.query(
+        models.UserModel,
+        models.TenantModel,
+        models.MembershipModel,
+    ).select_from(models.UserModel).join(
+        models.TenantModel,
+        models.TenantModel.slug == payload.business_slug,
+    ).outerjoin(
+        models.MembershipModel,
+        and_(
+            models.MembershipModel.user_id == models.UserModel.id,
+            models.MembershipModel.tenant_id == models.TenantModel.id,
+            models.MembershipModel.is_active.is_(True),
+        ),
+    ).filter(
+        models.UserModel.email == email,
+    ).first() or (None, None, None)
 
     if user is None or tenant is None or not user.is_active or not tenant.is_active:
         raise HTTPException(status_code=401, detail="Invalid email, password, or business")
@@ -161,11 +178,6 @@ def login(payload: LoginRequest, db: Session = Depends(get_auth_db)):
     if password_needs_rehash(user.password_hash):
         user.password_hash = hash_password(payload.password)
 
-    membership = db.query(models.MembershipModel).filter(
-        models.MembershipModel.user_id == user.id,
-        models.MembershipModel.tenant_id == tenant.id,
-        models.MembershipModel.is_active.is_(True),
-    ).first()
     if membership is None:
         raise HTTPException(status_code=403, detail="You do not have access to this business")
 
