@@ -337,3 +337,9 @@ jobs:
 
           print("Live /ready passed against the deployed Worker; this includes the configured Hyperdrive SELECT 1 readiness check.")
           PY
+
+      - name: Benchmark authenticated inventory and analytics routes
+        if: steps.credentials.outputs.ready == 'true'
+        env:
+          STAGING_API_URL: https://inventory-management-api.princendukaihe799.workers.dev
+        run: python tests/staging_performance_smoke.py
