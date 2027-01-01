@@ -107,7 +107,7 @@ function mockReconciliationDatabase(options: {
   const sqlMock = Object.assign(
     vi.fn(async () => [{ payment_id: 17, tenant_id: 42 }]),
     {
-      transaction: vi.fn(async () => [
+      transaction: vi.fn(async (_statements: unknown[]) => [
         [],
         [locked],
         [{ has_other_success: options.hasOtherSuccess ?? false }],
