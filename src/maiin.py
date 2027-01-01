@@ -12,10 +12,6 @@ from typing import Literal
 import models
 import os
 import httpx
-try:
-    import asyncpg
-except ImportError:  # asyncpg is only required by the Cloudflare Hyperdrive readiness path.
-    asyncpg = None
 import uuid
 from fastapi import Request
 from fastapi.middleware.gzip import GZipMiddleware
@@ -136,7 +132,7 @@ async def tenant_authentication_middleware(request: Request, call_next):
             )
 
     if path in public_paths:
-        if path in {"/", "/health", "/ready", "/docs", "/redoc", "/openapi.json"}:
+        if path in {"/", "/health", "/docs", "/redoc", "/openapi.json"}:
             return await call_next(request)
         return await call_next_with_db_lock()
 
@@ -256,41 +252,17 @@ def health_check():
 
 
 @app.get("/ready")
-async def readiness_check(request: Request):
-    binding = request.scope.get("hyperdrive")
-    if binding is not None:
-        if asyncpg is None:
-            raise HTTPException(status_code=503, detail="Asynchronous PostgreSQL driver is unavailable")
-        # asyncpg is Cloudflare's recommended asynchronous PostgreSQL driver.
-        # Hyperdrive owns the upstream pool, so connect and close per request.
-        connection = None
+def readiness_check():
+    # Use the same synchronous SQLAlchemy/Hyperdrive path as the rest of the
+    # application. Cloudflare middleware serializes this short DB operation.
+    db = SessionLocal()
+    try:
         try:
-            connection = await asyncpg.connect(
-                host=str(binding.host),
-                port=int(binding.port),
-                user=str(binding.user),
-                password=str(binding.password),
-                database=str(binding.database),
-                ssl=False,
-                timeout=5,
-                command_timeout=5,
-            )
-            await connection.execute("SELECT 1")
+            db.execute(text("SELECT 1"))
         except Exception:
             raise HTTPException(status_code=503, detail="Database is not ready")
-        finally:
-            if connection is not None:
-                await connection.close()
-    else:
-        # Local/container readiness continues to use the configured SQLAlchemy engine.
-        db = SessionLocal()
-        try:
-            try:
-                db.execute(text("SELECT 1"))
-            except Exception:
-                raise HTTPException(status_code=503, detail="Database is not ready")
-        finally:
-            db.close()
+    finally:
+        db.close()
 
     if os.getenv("APP_ENV", "development").lower() == "production":
         redis_url = os.getenv("REDIS_URL")
@@ -311,6 +283,7 @@ async def readiness_check(request: Request):
             client.close()
 
     return {"status": "ready"}
+
 
 def record_stock_movement(
     db: Session,
