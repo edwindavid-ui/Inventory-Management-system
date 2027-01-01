@@ -136,12 +136,21 @@ export async function verifyPayment(c: Ctx) {
  } catch (e) { console.error("Payment reconciliation failed", e instanceof Error ? e.name : "unknown"); return c.json({ detail: "Payment verified by provider but database reconciliation failed; retry verification" }, 503); }
 }
 export async function paystackWebhook(c: Context<{ Bindings: Env }>) {
- const secret = c.env.PAYSTACK_WEBHOOK_SECRET ?? c.env.PAYSTACK_SECRET_KEY; if (!secret) return c.json({ detail: "Webhook is not configured" }, 503);
+ const secrets = [c.env.PAYSTACK_WEBHOOK_SECRET ?? c.env.PAYSTACK_SECRET_KEY, c.env.PAYSTACK_WEBHOOK_SECRET_PREVIOUS]
+  .filter((value): value is string => typeof value === "string" && value.length > 0);
+ if (secrets.length === 0) return c.json({ detail: "Webhook is not configured" }, 503);
  const body = await c.req.text(); const signature = c.req.header("x-paystack-signature") ?? "";
  if (!/^[a-f0-9]{128}$/i.test(signature)) return c.json({ detail: "Invalid webhook signature" }, 401);
- const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
- const expected = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))); const supplied = new Uint8Array(signature.match(/.{2}/g)!.map(x => parseInt(x, 16))); let diff = 0; for (let i=0;i<64;i++) diff |= expected[i] ^ supplied[i];
- if (diff !== 0) return c.json({ detail: "Invalid webhook signature" }, 401);
+ const supplied = new Uint8Array(signature.match(/.{2}/g)!.map(x => parseInt(x, 16)));
+ let matched = 0;
+ for (const secret of secrets) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
+  const expected = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
+  let diff = 0;
+  for (let i = 0; i < 64; i++) diff |= expected[i] ^ supplied[i];
+  matched |= Number(diff === 0);
+ }
+ if (matched !== 1) return c.json({ detail: "Invalid webhook signature" }, 401);
  let event: unknown; try { event = JSON.parse(body); } catch { return c.json({ detail: "Invalid JSON" }, 400); }
  const parsed = z.object({
   event: z.string(),
