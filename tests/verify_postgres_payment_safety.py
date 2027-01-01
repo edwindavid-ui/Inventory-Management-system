@@ -37,7 +37,7 @@ def main() -> None:
         return True, 0
 
     original_rate_limit = maiin.enforce_rate_limit
-    original_post = maiin.httpx.post
+    original_post = httpx.post
     maiin.enforce_rate_limit = allow_rate_limit
 
     provider_started = threading.Event()
@@ -63,7 +63,7 @@ def main() -> None:
             },
         )
 
-    maiin.httpx.post = fake_paystack_initialize
+    httpx.post = fake_paystack_initialize
 
     try:
         client_a = TestClient(maiin.app)
@@ -204,7 +204,7 @@ def main() -> None:
     finally:
         release_provider.set()
         maiin.enforce_rate_limit = original_rate_limit
-        maiin.httpx.post = original_post
+        httpx.post = original_post
         engine.dispose()
 
 
