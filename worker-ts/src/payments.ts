@@ -16,7 +16,7 @@ export function amountToKobo(value: unknown): number | null {
   // representation directly so large NGN amounts never pass through floats.
   if (typeof value !== "string" && typeof value !== "number") return null;
   const decimal = String(value).trim();
-  const match = /^(0|[1-9]\\d*)(?:\\.(\\d{1,2}))?$/.exec(decimal);
+  const match = /^(0|[1-9]\d*)(?:\.(\d{1,2}))?$/.exec(decimal);
   if (!match) return null;
   const naira = Number(match[1]);
   const fraction = Number((match[2] ?? "").padEnd(2, "0") || "0");
