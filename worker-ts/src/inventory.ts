@@ -60,16 +60,15 @@ export async function createProduct(c: Ctx) {
   const identity = c.get("identity");
   const p = parsed.data;
   try {
-    const rows = await scoped(c, (sql, tenantId) => sql.transaction([
-      sql`SELECT set_config('app.current_tenant_id', ${String(tenantId)}, true)`,
-      sql`INSERT INTO products (tenant_id, name, quantity, price, category_id, supplier_id)
-          SELECT ${tenantId}, ${p.name}, ${p.quantity}, ${p.price}, ${p.category_id}, ${p.supplier_id ?? null}
-          WHERE EXISTS (SELECT 1 FROM categories WHERE tenant_id = ${tenantId} AND id = ${p.category_id})
-            AND (${p.supplier_id ?? null}::bigint IS NULL OR EXISTS
-              (SELECT 1 FROM suppliers WHERE tenant_id = ${tenantId} AND id = ${p.supplier_id ?? null}))
-          RETURNING id, name, quantity, price, category_id, supplier_id`
-    ]));
-    const product = rows[1]?.[0];
+    const rows = await scoped(c, (sql, tenantId) => sql`
+      INSERT INTO products (tenant_id, name, quantity, price, category_id, supplier_id)
+      SELECT ${tenantId}, ${p.name}, ${p.quantity}, ${p.price}, ${p.category_id}, ${p.supplier_id ?? null}
+      WHERE EXISTS (SELECT 1 FROM categories WHERE tenant_id = ${tenantId} AND id = ${p.category_id})
+        AND (${p.supplier_id ?? null}::bigint IS NULL OR EXISTS
+          (SELECT 1 FROM suppliers WHERE tenant_id = ${tenantId} AND id = ${p.supplier_id ?? null}))
+      RETURNING id, name, quantity, price, category_id, supplier_id
+    `);
+    const product = rows[0];
     if (!product) return c.json({ detail: "Category or supplier not found in this business" }, 404);
     return c.json(product, 201);
   } catch (error) {
