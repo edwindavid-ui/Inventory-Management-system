@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+      - feat/secure-multitenant-saas-upgrade
+      - rebuild/cloudflare-typescript-api
   pull_request:
     branches:
       - main
