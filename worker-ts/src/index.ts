@@ -8,6 +8,7 @@ import { memberRoutes } from "./members";
 import { z } from "zod";
 import { listProducts, createProduct, listCategories, createCategory, listCustomers, createCustomer, adjustStock, listStockMovements } from "./inventory";
 import { listOrders, createOrder, getOrder, addOrderItem, updateOrderItem, updateOrderStatus } from "./orders";
+import { initializePayment, verifyPayment, paystackWebhook } from "./payments";
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
@@ -34,6 +35,7 @@ app.get("/health", (c) => c.json({ status: "ok", version: "2.0.0" }));
 
 // Public authentication endpoints; tenant identity is established only by login/refresh.
 app.route("/auth", authRoutes);
+app.post("/payments/webhook", paystackWebhook);
 
 app.get("/ready", async (c) => {
   try {
@@ -78,6 +80,8 @@ app.get("/v2/orders/:orderId", getOrder);
 app.post("/v2/orders/:orderId/items", addOrderItem);
 app.patch("/v2/orders/:orderId/items/:itemId", updateOrderItem);
 app.patch("/v2/orders/:orderId/status", updateOrderStatus);
+app.post("/v2/payments/initialize", initializePayment);
+app.post("/v2/payments/:reference/verify", verifyPayment);
 
 app.post("/v2/auth/logout", async (c) => {
   const body = z.object({ refresh_token: z.string().min(32).max(256) }).safeParse(await c.req.json().catch(() => null));
