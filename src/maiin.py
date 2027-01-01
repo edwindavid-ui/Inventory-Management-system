@@ -148,11 +148,11 @@ async def tenant_authentication_middleware(request: Request, call_next):
 
     # SQLAlchemy is synchronous in this application. Run membership lookups
     # off the event loop, and close their session before entering the endpoint.
-    if os.getenv("CLOUDFLARE_WORKERS") == "1":
-        # The outer Cloudflare ASGI adapter serializes the full request lifetime.
-        identity = _authenticate_request_identity(claims)
-    else:
-        identity = await run_in_threadpool(_authenticate_request_identity, claims)
+    # SQLAlchemy is synchronous. Never execute its connection/query work on
+    # the Worker event loop: doing so blocks the ASGI scheduler and Cloudflare
+    # detects the request as a hung Worker (1101). FastAPI already offloads
+    # synchronous endpoints; use the same supported threadpool path here.
+    identity = await run_in_threadpool(_authenticate_request_identity, claims)
     if identity.get("error") == "inactive":
         return JSONResponse(
             status_code=401,
