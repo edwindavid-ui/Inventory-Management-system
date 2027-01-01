@@ -35,6 +35,12 @@ def _get_password_context():
         _password_context = CryptContext(
             schemes=["argon2", "bcrypt"],
             deprecated="auto",
+            # Argon2id's OWASP baseline (19 MiB, t=2, p=1) keeps password
+            # verification memory-bounded on Cloudflare's 128 MiB isolates.
+            # Existing hashes retain their encoded parameters and still verify.
+            argon2__memory_cost=19456,
+            argon2__time_cost=2,
+            argon2__parallelism=1,
         )
     return _password_context
 
