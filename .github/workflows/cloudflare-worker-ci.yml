@@ -158,9 +158,18 @@ jobs:
       - name: Check required deployment secrets
         id: credentials
         run: |
-          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" || -z "$JWT_SECRET_KEY" ]]; then
+          token_present=false
+          account_present=false
+          jwt_present=false
+          [[ -n "$CLOUDFLARE_API_TOKEN" ]] && token_present=true
+          [[ -n "$CLOUDFLARE_ACCOUNT_ID" ]] && account_present=true
+          [[ -n "$JWT_SECRET_KEY" ]] && jwt_present=true
+          echo "Cloudflare API token resolved: $token_present"
+          echo "Cloudflare account ID resolved: $account_present"
+          echo "JWT token resolved: $jwt_present"
+          if [[ "$token_present" != true || "$account_present" != true || "$jwt_present" != true ]]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Staging deployment skipped. Add the Cloudflare token, Cloudflare account ID and JWT token as repository Actions secrets (supported names: CLOUDFLARE / CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACC_ID / CLOUDFLARE_ACCOUNT_ID, JWT_TOKEN / JWT_SECRET_KEY)."
+            echo "::notice::Staging deployment skipped because one or more required repository Actions secrets did not resolve. Expected names: CLOUDFLARE, CLOUDFLARE_ACCOUNT_ID, JWT_TOKEN (legacy aliases remain supported)."
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
