@@ -10,7 +10,14 @@
     "APP_ENV": "staging",
     "TRUST_PROXY_HEADERS": "true"
   },
-  "ratelimits": [\n    {\n      "name": "AUTH_RATE_LIMITER",\n      "namespace_id": "867530921",\n      "simple": { "limit": 10, "period": 60 }\n    }\n  ],\n  "hyperdrive": [
+  "ratelimits": [
+    {
+      "name": "AUTH_RATE_LIMITER",
+      "namespace_id": "867530921",
+      "simple": { "limit": 10, "period": 60 }
+    }
+  ],
+  "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
       "id": "342919aac3774d91a3810b566e744925"
