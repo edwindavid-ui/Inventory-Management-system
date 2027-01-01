@@ -95,12 +95,6 @@ async def tenant_authentication_middleware(request: Request, call_next):
         "/auth/claim-legacy",
     }
     path = request.url.path
-    async def call_next_with_db_lock():
-        # Cloudflare's outer ASGI adapter serializes the complete request
-        # lifetime for this synchronous SQLAlchemy application. Do not acquire
-        # a second lock here: BaseHTTPMiddleware.call_next() returns before the
-        # response body completes, which can otherwise create lock races.
-
     if request.method == "OPTIONS":
         return await call_next(request)
     if path.startswith(("/docs/", "/redoc/")):
@@ -132,7 +126,7 @@ async def tenant_authentication_middleware(request: Request, call_next):
     if path in public_paths:
         if path in {"/", "/health", "/docs", "/redoc", "/openapi.json"}:
             return await call_next(request)
-        return await call_next_with_db_lock()
+        return await call_next(request)
 
     authorization = request.headers.get("Authorization", "")
     scheme, _, token = authorization.partition(" ")
