@@ -1,7 +1,7 @@
 from fastapi import FastAPI, HTTPException, Depends, Query
 from pydantic import BaseModel, Field, EmailStr, field_validator
 from sqlalchemy.orm import Session
-from sqlalchemy import text
+from sqlalchemy import text, func
 try:
     from redis import Redis
 except ImportError:  # Redis is omitted from the Cloudflare Worker staging bundle.
@@ -1404,7 +1404,8 @@ def get_all_payment_transactions(
     transactions = db.query(
         models.PaymentTransactionModel
     ).order_by(
-        models.PaymentTransactionModel.created_at.desc()
+        models.PaymentTransactionModel.created_at.desc(),
+        models.PaymentTransactionModel.id.desc(),
     ).offset(skip).limit(limit).all()
 
     return transactions
