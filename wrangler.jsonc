@@ -1,0 +1,35 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "inventory-management-api",
+  "main": "src/cloudflare_worker.py",
+  "compatibility_date": "2026-12-31",
+  "compatibility_flags": [
+    "python_workers"
+  ],
+  "workers_dev": true,
+  "observability": {
+    "enabled": true
+  },
+  "python_modules": {
+    "exclude": [
+      "**/*.pyc",
+      "**/__pycache__",
+      "**/tests/**",
+      "**/testing/**",
+      "**/test_*.py",
+      "**/docs/**",
+      "**/examples/**"
+    ]
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "342919aac3774d91a3810b566e744925"
+    }
+  ],
+  "vars": {
+    "APP_ENV": "staging",
+    "CLOUDFLARE_WORKERS": "1",
+    "TRUST_PROXY_HEADERS": "true"
+  }
+}

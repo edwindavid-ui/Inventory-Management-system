@@ -1,0 +1,342 @@
+name: Cloudflare Worker Build
+
+on:
+  push:
+    branches:
+      - main
+      - feat/secure-multitenant-saas-upgrade
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-worker-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: ${{ github.workspace }}/src
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: inventory_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d inventory_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Resolve Python Worker dependencies
+        run: uv sync --dev
+
+      - name: Build Worker bundle without deploying
+        run: |
+          set -o pipefail
+          uv run pywrangler deploy --dry-run --outdir dist 2>&1 | tee worker-build.log
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          output = Path("worker-build.log").read_text()
+          match = re.search(r"Total Upload:\s*([0-9.]+)\s*KiB", output)
+          if not match:
+              raise SystemExit("Could not verify the generated Worker bundle size")
+          size_kib = float(match.group(1))
+          print(f"Generated Worker bundle: {size_kib:.2f} KiB")
+          if size_kib > 64 * 1024:
+              raise SystemExit("Worker bundle exceeds Cloudflare's 64 MiB uncompressed limit")
+          PY
+
+      - name: Prepare PostgreSQL schema and restricted application role
+        env:
+          PGPASSWORD: postgres
+          DATABASE_URL: postgresql+psycopg2://postgres:postgres@127.0.0.1:5432/inventory_test
+        run: |
+          set -euo pipefail
+          psql -h localhost -U postgres -d inventory_test -v ON_ERROR_STOP=1 -c "CREATE ROLE inventory_app LOGIN PASSWORD 'inventory_app_ci' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;"
+          psql -h localhost -U postgres -d inventory_test -v ON_ERROR_STOP=1 -f tests/fixtures/legacy_schema.sql
+          uv run python -m alembic upgrade head
+          psql -h localhost -U postgres -d inventory_test -v ON_ERROR_STOP=1 -c "GRANT USAGE ON SCHEMA public TO inventory_app; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO inventory_app; GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO inventory_app; GRANT EXECUTE ON FUNCTION lookup_payment_webhook_reference(text) TO inventory_app;"
+
+      - name: Smoke-test the Python Worker runtime and authentication
+        env:
+          CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: postgresql://inventory_app:inventory_app_ci@127.0.0.1:5432/inventory_test
+        run: |
+          set -euo pipefail
+          printf '%s\n' 'JWT_SECRET_KEY=cloudflare-worker-ci-only-secret-00000000000000000000000000000000' > .dev.vars
+          uv run pywrangler dev --local --port 8787 > worker-dev.log 2>&1 &
+          worker_pid=$!
+          trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
+
+          ready=false
+          for attempt in $(seq 1 45); do
+            if curl --silent --show-error --fail http://127.0.0.1:8787/health >/dev/null && curl --silent --show-error --fail http://127.0.0.1:8787/ready >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != "true" ]; then
+            cat worker-dev.log
+            exit 1
+          fi
+
+          register_status=$(curl --silent --show-error -o /tmp/register.json -w "%{http_code}" -H "content-type: application/json" -d '{"business_name":"Worker Smoke Business","business_slug":"worker-smoke-business","email":"worker-smoke@example.com","password":"worker-smoke-password-123"}' http://127.0.0.1:8787/auth/register)
+          if [ "$register_status" != "201" ]; then
+            cat /tmp/register.json
+            cat worker-dev.log
+            exit 1
+          fi
+
+          login_status=$(curl --silent --show-error -o /tmp/login.json -w "%{http_code}" -H "content-type: application/json" -d '{"email":"worker-smoke@example.com","business_slug":"worker-smoke-business","password":"worker-smoke-password-123"}' http://127.0.0.1:8787/auth/login)
+          if [ "$login_status" != "200" ]; then
+            cat /tmp/login.json
+            cat worker-dev.log
+            exit 1
+          fi
+
+          access_token=$(python -c 'import json; print(json.load(open("/tmp/login.json"))["access_token"])')
+          test -n "$access_token"
+          curl --silent --show-error --fail -H "Authorization: Bearer $access_token" http://127.0.0.1:8787/products >/tmp/products.json || { cat /tmp/products.json; cat worker-dev.log; exit 1; }
+          python -c 'import json; json.load(open("/tmp/products.json"))'
+
+      - name: Preserve Worker build output for inspection
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloudflare-worker-build
+          path: |
+            dist/
+            worker-build.log
+          if-no-files-found: ignore
+          retention-days: 3
+
+  deploy-staging:
+    name: Deploy staging Worker
+    needs: build
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/feat/secure-multitenant-saas-upgrade'
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE || secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACC_ID || vars.CLOUDFLARE_ACCOUNT_ID || '83946311aa3e1ba65ef83603c1adafc4' }}
+      JWT_SECRET_KEY: ${{ secrets.JWT_TOKEN || secrets.JWT_SECRET_KEY || secrets.JWT_SECRET_TOKEN }}
+      LEGACY_TENANT_CLAIM_SECRET: ${{ secrets.LEGACY_TENANT_CLAIM_SECRET }}
+      PAYSTACK_SECRET_KEY: ${{ secrets.PAYSTACK_SECRET_KEY }}
+      PAYSTACK_WEBHOOK_SECRET: ${{ secrets.PAYSTACK_WEBHOOK_SECRET }}
+      PAYSTACK_WEBHOOK_SECRET_PREVIOUS: ${{ secrets.PAYSTACK_WEBHOOK_SECRET_PREVIOUS }}
+      CORS_ALLOWED_ORIGINS: ${{ secrets.CORS_ALLOWED_ORIGINS }}
+    steps:
+      - name: Check required deployment secrets
+        id: credentials
+        run: |
+          token_present=false
+          account_present=false
+          jwt_present=false
+          [[ -n "$CLOUDFLARE_API_TOKEN" ]] && token_present=true
+          [[ -n "$CLOUDFLARE_ACCOUNT_ID" ]] && account_present=true
+          [[ -n "$JWT_SECRET_KEY" ]] && jwt_present=true
+          echo "Cloudflare API token resolved: $token_present"
+          echo "Cloudflare account ID resolved: $account_present"
+          echo "JWT token resolved: $jwt_present"
+          if [[ "$token_present" != true || "$account_present" != true || "$jwt_present" != true ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Staging deployment skipped because a required credential did not resolve. Cloudflare account ID also has a non-secret account-level fallback; accepted JWT secret names include JWT_TOKEN, JWT_SECRET_KEY, and JWT_SECRET_TOKEN."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out repository
+        if: steps.credentials.outputs.ready == 'true'
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        if: steps.credentials.outputs.ready == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up Node.js
+        if: steps.credentials.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up uv
+        if: steps.credentials.outputs.ready == 'true'
+        uses: astral-sh/setup-uv@v6
+
+      - name: Resolve Worker dependencies
+        if: steps.credentials.outputs.ready == 'true'
+        run: uv sync --dev
+
+      - name: Prepare Worker secret payload
+        if: steps.credentials.outputs.ready == 'true'
+        run: |
+          python - <<'PY'
+          import json
+          import os
+
+          keys = (
+              "JWT_SECRET_KEY",
+              "LEGACY_TENANT_CLAIM_SECRET",
+              "PAYSTACK_SECRET_KEY",
+              "PAYSTACK_WEBHOOK_SECRET",
+              "PAYSTACK_WEBHOOK_SECRET_PREVIOUS",
+              "CORS_ALLOWED_ORIGINS",
+          )
+          payload = {key: os.environ[key] for key in keys if os.environ.get(key)}
+          with open("/tmp/worker-secrets.json", "w", encoding="utf-8") as secret_file:
+              json.dump(payload, secret_file)
+          PY
+          chmod 600 /tmp/worker-secrets.json
+
+      - name: Configure Worker secrets before deployment
+        if: steps.credentials.outputs.ready == 'true'
+        run: uv run pywrangler secret bulk /tmp/worker-secrets.json
+
+      - name: Deploy Worker to the Neon staging branch
+        if: steps.credentials.outputs.ready == 'true'
+        run: uv run pywrangler deploy
+
+      - name: Verify live staging health, readiness, and latency
+        if: steps.credentials.outputs.ready == 'true'
+        env:
+          STAGING_API_URL: https://inventory-management-api.princendukaihe799.workers.dev
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import concurrent.futures
+          import json
+          import os
+          import statistics
+          import time
+          import urllib.error
+          import urllib.request
+
+          base = os.environ["STAGING_API_URL"].rstrip("/")
+          checks = (("/health", "ok", 750), ("/ready", "ready", 1500))
+
+          def request(path):
+              req = urllib.request.Request(
+                  base + path,
+                  headers={"Accept": "application/json", "User-Agent": "inventory-staging-smoke/1.0"},
+              )
+              started = time.perf_counter()
+              server_timing = ""
+              try:
+                  with urllib.request.urlopen(req, timeout=12) as response:
+                      status = response.status
+                      payload = json.loads(response.read().decode("utf-8"))
+                      server_timing = response.headers.get("Server-Timing", "")
+              except urllib.error.HTTPError as exc:
+                  status = exc.code
+                  payload = exc.read().decode("utf-8", "replace")
+                  server_timing = exc.headers.get("Server-Timing", "")
+              elapsed_ms = (time.perf_counter() - started) * 1000
+              return status, payload, elapsed_ms, server_timing
+
+          for path, expected, warning_ms in checks:
+              first_request_ms = None
+              for attempt in range(5):
+                  try:
+                      status, payload, elapsed_ms, _ = request(path)
+                      if first_request_ms is None:
+                          first_request_ms = elapsed_ms
+                      if status == 200 and isinstance(payload, dict) and payload.get("status") == expected:
+                          print(f"{path} first post-deploy request: {first_request_ms:.1f}ms")
+                          break
+                  except Exception:
+                      pass
+                  if attempt == 4:
+                      raise SystemExit(f"Live staging check failed: {path} did not become healthy")
+                  time.sleep(2)
+
+              samples = []
+              timing_headers = []
+              for index in range(12):
+                  status, payload, elapsed_ms, server_timing = request(path)
+                  if status != 200 or not isinstance(payload, dict) or payload.get("status") != expected:
+                      raise SystemExit(f"Live staging check failed: {path} returned HTTP {status}: {payload}")
+                  samples.append(elapsed_ms)
+                  if server_timing:
+                      timing_headers.append(server_timing)
+
+              ordered = sorted(samples)
+              p95 = ordered[min(len(ordered) - 1, int(len(ordered) * 0.95))]
+              median = statistics.median(samples)
+              print(f"{path}: 12/12 passed; median={median:.1f}ms; p95={p95:.1f}ms; max={max(samples):.1f}ms")
+              if timing_headers:
+                  print(f"{path}: sample Server-Timing: {timing_headers[-1]}")
+              if p95 > warning_ms:
+                  print(f"::warning::{path} p95 {p95:.1f}ms exceeds the {warning_ms}ms performance watch threshold")
+
+              for concurrency in (2, 4):
+                  request_count = 20
+                  concurrent_samples = []
+                  failures = []
+                  started_batch = time.perf_counter()
+                  with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as executor:
+                      futures = [executor.submit(request, path) for _ in range(request_count)]
+                      for future in concurrent.futures.as_completed(futures):
+                          try:
+                              status, payload, elapsed_ms, _ = future.result()
+                              if status != 200 or not isinstance(payload, dict) or payload.get("status") != expected:
+                                  failures.append(f"HTTP {status}: {payload}")
+                                  continue
+                              concurrent_samples.append(elapsed_ms)
+                          except Exception as exc:
+                              failures.append(str(exc))
+
+                  batch_seconds = time.perf_counter() - started_batch
+                  if concurrent_samples:
+                      concurrent_sorted = sorted(concurrent_samples)
+                      concurrent_p95 = concurrent_sorted[min(len(concurrent_sorted) - 1, int(len(concurrent_sorted) * 0.95))]
+                      print(
+                          f"{path} concurrent: {len(concurrent_samples)}/{request_count} passed; "
+                          f"concurrency={concurrency}; "
+                          f"throughput={len(concurrent_samples) / batch_seconds:.1f} req/s; "
+                          f"client median={statistics.median(concurrent_samples):.1f}ms; "
+                          f"client p95={concurrent_p95:.1f}ms; "
+                          f"client max={max(concurrent_samples):.1f}ms"
+                      )
+                  if failures:
+                      print(f"::warning::{path} had {len(failures)} failures at concurrency {concurrency}: {failures[:3]}")
+                      raise SystemExit(f"{path} concurrency {concurrency} failed; stopping higher-load tests")
+
+          print("Live /ready passed against the deployed Worker; this includes the configured Hyperdrive SELECT 1 readiness check.")
+          PY
+
+      - name: Benchmark authenticated inventory and analytics routes
+        if: steps.credentials.outputs.ready == 'true'
+        env:
+          STAGING_API_URL: https://inventory-management-api.princendukaihe799.workers.dev
+        run: python tests/staging_performance_smoke.py
