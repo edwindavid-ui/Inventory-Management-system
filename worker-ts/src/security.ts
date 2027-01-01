@@ -4,6 +4,7 @@ import type { Env, Identity } from "./env";
 import { database } from "./db";
 
 const encoder = new TextEncoder();
+const VALID_ROLES = new Set(["owner", "admin", "manager", "staff"]);
 
 function jwtKey(env: Env): Uint8Array {
   if (!env.JWT_SECRET_KEY || encoder.encode(env.JWT_SECRET_KEY).byteLength < 32) {
@@ -13,18 +14,25 @@ function jwtKey(env: Env): Uint8Array {
 }
 
 export async function verifyAccessToken(token: string, env: Env) {
-  // Existing Python access tokens do not contain issuer/audience claims.
-  // Keep the original HS256 + type=access contract so users are not forced
-  // to re-authenticate or reset credentials during the backend migration.
+  // Python-issued tokens use HS256 and do not contain issuer/audience.
+  // Preserve that contract while validating every identity claim strictly.
   const { payload } = await jwtVerify(token, jwtKey(env), {
     algorithms: ["HS256"],
   });
   if (
     typeof payload.sub !== "string" ||
+    !/^[1-9][0-9]*$/.test(payload.sub) ||
+    !Number.isSafeInteger(Number(payload.sub)) ||
     typeof payload.tenant_id !== "number" ||
+    !Number.isSafeInteger(payload.tenant_id) ||
+    payload.tenant_id <= 0 ||
     typeof payload.role !== "string" ||
-    payload.type !== "access"
-  ) throw new Error("Invalid access-token claims");
+    !VALID_ROLES.has(payload.role) ||
+    payload.type !== "access" ||
+    typeof payload.exp !== "number"
+  ) {
+    throw new Error("Invalid access-token claims");
+  }
   return payload;
 }
 
@@ -37,6 +45,7 @@ export async function signAccessToken(
     tenant_id: identity.tenantId,
     role: identity.role,
     email: identity.email,
+    type: "access",
   })
     .setProtectedHeader({ alg: "HS256", typ: "JWT" })
     .setSubject(String(identity.userId))
@@ -49,7 +58,7 @@ export async function signAccessToken(
 
 /** Verify existing Argon2id hashes so the rewrite does not force password resets. */
 export async function verifyPassword(password: string, encodedHash: string): Promise<boolean> {
-  if (!encodedHash.startsWith("$argon2")) return false;
+  if (!encodedHash.startsWith("$argon2id$")) return false;
   try {
     return await argon2Verify({ password, hash: encodedHash });
   } catch {
