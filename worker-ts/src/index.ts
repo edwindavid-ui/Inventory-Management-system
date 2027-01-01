@@ -69,7 +69,19 @@ app.post("/v2/categories", createCategory);
 app.get("/v2/customers", listCustomers);
 app.post("/v2/customers", createCustomer);
 
-app.post("/v2/auth/logout", async (c) => {\n  const body = z.object({ refresh_token: z.string().min(32).max(256) }).safeParse(await c.req.json().catch(() => null));\n  if (!body.success) return c.json({ detail: "Invalid refresh token" }, 422);\n  const identity = c.get("identity");\n  try {\n    await logoutSession(c.env, identity.userId, identity.tenantId, body.data.refresh_token);\n    return c.json({ message: "Session revoked" });\n  } catch {\n    return c.json({ detail: "Unable to revoke session" }, 503);\n  }\n});\n\napp.get("/v2/me", (c) => {
+app.post("/v2/auth/logout", async (c) => {
+  const body = z.object({ refresh_token: z.string().min(32).max(256) }).safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ detail: "Invalid refresh token" }, 422);
+  const identity = c.get("identity");
+  try {
+    await logoutSession(c.env, identity.userId, identity.tenantId, body.data.refresh_token);
+    return c.json({ message: "Session revoked" });
+  } catch {
+    return c.json({ detail: "Unable to revoke session" }, 503);
+  }
+});
+
+app.get("/v2/me", (c) => {
   const identity = c.get("identity");
   return c.json({
     user: { id: identity.userId, email: identity.email },
