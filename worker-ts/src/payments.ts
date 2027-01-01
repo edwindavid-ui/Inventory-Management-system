@@ -54,7 +54,7 @@ export async function paystackWebhook(c: Context<{ Bindings: Env }>) {
  if (!parsed.success || !["charge.success","charge.failed"].includes(parsed.data.event)) return c.json({ message: "Event ignored" });
  const sql = database(c.env); const foundRows = await sql`SELECT payment_id,tenant_id FROM public.lookup_payment_webhook_reference(${parsed.data.data.reference})`; const found = (foundRows[0] ?? null) as { payment_id: number; tenant_id: number } | null;
  if (!found) return c.json({ message: "Unknown reference" });
- await sql.transaction([sql`SELECT set_config(${str("app.current_tenant_id")}, ${String(found.tenant_id)}, true)`, sql`UPDATE payment_transactions SET status=${parsed.data.event === "charge.success" ? "success" : "failed"} WHERE tenant_id=${found.tenant_id} AND id=${found.payment_id} AND status=${"pending"}`]);
+ if (parsed.data.event === "charge.failed") await sql.transaction([sql`SELECT set_config(${str("app.current_tenant_id")}, ${String(found.tenant_id)}, true)`, sql`UPDATE payment_transactions SET status=${"failed"} WHERE tenant_id=${found.tenant_id} AND id=${found.payment_id} AND status=${"pending"}`]);
  if (parsed.data.event === "charge.success") return c.json({ detail: "Payment event recorded; amount/currency reconciliation must complete before order is marked paid" }, 202);
  return c.json({ message: "Failed payment recorded" });
 }
