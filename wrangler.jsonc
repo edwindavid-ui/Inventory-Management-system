@@ -3,7 +3,9 @@
   "name": "inventory-management-api",
   "main": "src/cloudflare_worker.py",
   "compatibility_date": "2026-12-31",
-  "compatibility_flags": ["python_workers"],
+  "compatibility_flags": [
+    "python_workers"
+  ],
   "workers_dev": true,
   "observability": {
     "enabled": true
@@ -29,5 +31,8 @@
     "APP_ENV": "staging",
     "CLOUDFLARE_WORKERS": "1",
     "TRUST_PROXY_HEADERS": "true"
+  },
+  "limits": {
+    "cpu_ms": 30000
   }
 }
