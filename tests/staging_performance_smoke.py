@@ -115,8 +115,8 @@ def ensure_representative_staging_data(token):
     # Twenty representative products are enough to exercise pagination and
     # analytics without making the benchmark itself exhaust Worker resources.
     if not products:
-            for index in range(1, 21):
-                name = f"Staging Performance Product {index:03d}"
+        for index in range(1, 21):
+            name = f"Staging Performance Product {index:03d}"
             if name in product_by_name:
                 continue
             status, product, _ = call(
@@ -133,6 +133,7 @@ def ensure_representative_staging_data(token):
             if status != 201:
                 raise SystemExit(f"Could not seed staging product {index}: HTTP {status}: {product}")
             product_by_name[name] = product
+            products.append(product)
 
     status, customers, _ = call("/customers?skip=0&limit=100", token=token)
     if status != 200:
