@@ -2021,3 +2021,20 @@ def delete_customer(
         "message": "Customer deleted successfully"
     }
 
+
+
+# FastAPI 0.137+ defers included-router dependency and Pydantic schema
+# construction until the first request that matches each route. On Cloudflare
+# Python Workers that first-hit work can exceed the free-tier per-invocation CPU
+# budget and terminate an otherwise valid request. Resolve every included route
+# context during module initialization instead; startup work is outside the
+# request CPU budget and subsequent requests reuse the prepared contexts.
+try:
+    from fastapi.routing import iter_route_contexts
+except ImportError:  # FastAPI < 0.137 resolves included routes eagerly.
+    iter_route_contexts = None
+
+if iter_route_contexts is not None:
+    for _prepared_route_context in iter_route_contexts(app.router.routes):
+        pass
+    del _prepared_route_context
