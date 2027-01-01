@@ -100,3 +100,82 @@ export async function getOrder(c: Ctx) {
   if (!rows[0]) return c.json({ detail: "Order not found" }, 404);
   return c.json(rows[0]);
 }
+
+const addItemSchema = z.object({
+  product_id: z.number().int().positive(),
+  quantity: z.number().int().min(1).max(1000),
+});
+
+export async function addOrderItem(c: Ctx) {
+  const orderId = Number(c.req.param("orderId"));
+  if (!Number.isSafeInteger(orderId) || orderId <= 0) return c.json({ detail: "Invalid order identifier" }, 422);
+  const parsed = addItemSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ detail: "A valid product_id and quantity (1–1000) are required" }, 422);
+  const { product_id, quantity } = parsed.data;
+  try {
+    const rows = await tenantRows<any[]>(c, (sql, tenantId) => sql`
+      WITH locked_order AS MATERIALIZED (
+        SELECT o.id, o.tenant_id, o.status
+        FROM orders o
+        WHERE o.tenant_id = ${tenantId} AND o.id = ${orderId}
+        FOR UPDATE
+      ),
+      eligible_order AS MATERIALIZED (
+        SELECT lo.id, lo.tenant_id
+        FROM locked_order lo
+        WHERE lo.status = 'pending'
+          AND NOT EXISTS (
+            SELECT 1 FROM payment_transactions pt
+            WHERE pt.tenant_id = lo.tenant_id
+              AND pt.order_id = lo.id
+              AND pt.status = 'pending'
+          )
+      ),
+      locked_product AS MATERIALIZED (
+        SELECT p.id, p.tenant_id, p.name, p.price, p.quantity
+        FROM products p
+        JOIN eligible_order eo ON eo.tenant_id = p.tenant_id
+        WHERE p.id = ${product_id}
+        FOR UPDATE
+      ),
+      changed_product AS (
+        UPDATE products p
+        SET quantity = p.quantity - ${quantity}
+        FROM locked_product lp
+        WHERE p.tenant_id = lp.tenant_id
+          AND p.id = lp.id
+          AND lp.quantity >= ${quantity}
+        RETURNING p.id, p.tenant_id, lp.name, lp.price
+      ),
+      inserted_item AS (
+        INSERT INTO order_items (tenant_id, order_id, product_id, quantity, unit_price)
+        SELECT eo.tenant_id, eo.id, cp.id, ${quantity}, cp.price
+        FROM eligible_order eo CROSS JOIN changed_product cp
+        RETURNING id, tenant_id, order_id, product_id, quantity, unit_price
+      ),
+      recorded_movement AS (
+        INSERT INTO stock_movements (
+          tenant_id, product_id, product_name, movement_type,
+          quantity_change, reference_type, reference_id, note
+        )
+        SELECT i.tenant_id, i.product_id, cp.name, 'order_reservation',
+               -i.quantity, 'order', i.order_id, 'Stock reserved for an order item'
+        FROM inserted_item i
+        JOIN changed_product cp ON cp.id = i.product_id AND cp.tenant_id = i.tenant_id
+        RETURNING id
+      )
+      SELECT i.id, i.order_id, i.product_id, i.quantity, i.unit_price
+      FROM inserted_item i
+    `);
+    if (!rows[0]) {
+      return c.json({ detail: "Order is unavailable, a payment is pending, the product is not in this business, or stock is insufficient" }, 409);
+    }
+    return c.json(rows[0], 201);
+  } catch (error) {
+    const code = typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code) : "";
+    if (code === "23505") return c.json({ detail: "This product is already in the order" }, 409);
+    console.error("Order item reservation failed", error instanceof Error ? error.name : "unknown");
+    return c.json({ detail: "Unable to reserve stock for this order item" }, 503);
+  }
+}
