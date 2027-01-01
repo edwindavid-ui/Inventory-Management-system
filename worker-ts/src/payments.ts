@@ -38,18 +38,28 @@ async function reconcileVerifiedPayment(
  const found = (foundRows[0] ?? null) as { payment_id: number; tenant_id: number } | null;
  if (!found) return { status: "not_found" };
 
- // Lock the payment and its order first. Every reconciliation for the same
- // order takes this lock, serializing retries and competing successful charges.
+ // Use one deterministic lock order across order and payment workflows:
+ // order first, then payment. Locking both rows through a joined SELECT can
+ // leave row-lock acquisition order dependent on PostgreSQL's execution plan.
  const results = await sql.transaction([
   sql`SELECT set_config(${str("app.current_tenant_id")}, ${String(found.tenant_id)}, true)`,
-  sql`SELECT pt.id, pt.order_id, pt.status AS payment_status,
-             (pt.amount = (${amountKobo}::numeric / 100)) AS amount_matches,
-             o.status AS order_status, o.payment_status AS order_payment_status
-      FROM payment_transactions pt
-      JOIN orders o ON o.id = pt.order_id AND o.tenant_id = pt.tenant_id
-      WHERE pt.id = ${found.payment_id} AND pt.tenant_id = ${found.tenant_id}
-        AND pt.reference = ${reference} AND pt.provider = ${"paystack"}
-      FOR UPDATE OF pt, o`,
+  sql`SELECT order_id
+      FROM payment_transactions
+      WHERE id = ${found.payment_id} AND tenant_id = ${found.tenant_id}
+        AND reference = ${reference} AND provider = ${"paystack"}`,
+  sql`SELECT id, status AS order_status, payment_status AS order_payment_status
+      FROM orders
+      WHERE tenant_id = ${found.tenant_id}
+        AND id = (SELECT order_id FROM payment_transactions
+                  WHERE id = ${found.payment_id} AND tenant_id = ${found.tenant_id}
+                    AND reference = ${reference} AND provider = ${"paystack"})
+      FOR UPDATE`,
+  sql`SELECT id, order_id, status AS payment_status,
+             (amount = (${amountKobo}::numeric / 100)) AS amount_matches
+      FROM payment_transactions
+      WHERE id = ${found.payment_id} AND tenant_id = ${found.tenant_id}
+        AND reference = ${reference} AND provider = ${"paystack"}
+      FOR UPDATE`,
   sql`SELECT EXISTS (
         SELECT 1 FROM payment_transactions other
         WHERE other.tenant_id = ${found.tenant_id}
@@ -80,27 +90,29 @@ async function reconcileVerifiedPayment(
         )
       RETURNING id`,
  ]);
- const locked = (results[1] ?? [])[0] as {
-  order_id: number; payment_status: string; amount_matches: boolean; order_status: string;
-  order_payment_status: string;
+ const order = (results[2] ?? [])[0] as {
+  id: number; order_status: string; order_payment_status: string;
  } | undefined;
- if (!locked) return { status: "not_found" };
+ const locked = (results[3] ?? [])[0] as {
+  order_id: number; payment_status: string; amount_matches: boolean;
+ } | undefined;
+ if (!order || !locked) return { status: "not_found" };
  if (!locked.amount_matches) return { status: "mismatch", reason: "amount_mismatch" };
- const hasOtherSuccess = Boolean((results[2] ?? [])[0]?.has_other_success);
- const paymentUpdated = (results[3] ?? []).length > 0;
- const orderUpdated = (results[4] ?? []).length > 0;
+ const hasOtherSuccess = Boolean((results[4] ?? [])[0]?.has_other_success);
+ const paymentUpdated = (results[5] ?? []).length > 0;
+ const orderUpdated = (results[6] ?? []).length > 0;
  if (!paymentUpdated && locked.payment_status !== "success") {
   throw new Error("Payment state could not be reconciled");
  }
- if (!orderUpdated && locked.order_payment_status !== "paid") {
+ if (!orderUpdated && order.order_payment_status !== "paid") {
   throw new Error("Order payment state could not be reconciled");
  }
- const requiresRefund = locked.order_status === "cancelled" || hasOtherSuccess;
+ const requiresRefund = order.order_status === "cancelled" || hasOtherSuccess;
  return {
   status: "success",
   ...(requiresRefund ? {
    requires_refund: true,
-   reason: locked.order_status === "cancelled" ? "order_cancelled_before_payment_confirmation" : "duplicate_successful_payment",
+   reason: order.order_status === "cancelled" ? "order_cancelled_before_payment_confirmation" : "duplicate_successful_payment",
   } : {}),
  };
 }
