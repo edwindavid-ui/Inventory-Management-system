@@ -50,9 +50,32 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 83946311aa3e1ba65ef83603c1adafc4
+          JWT_SECRET_KEY: ${{ secrets.STAGING_JWT_SECRET_KEY }}
+          PAYSTACK_SECRET_KEY: ${{ secrets.STAGING_PAYSTACK_SECRET_KEY }}
+          PAYSTACK_WEBHOOK_SECRET: ${{ secrets.STAGING_PAYSTACK_WEBHOOK_SECRET }}
+          PAYSTACK_WEBHOOK_SECRET_PREVIOUS: ${{ secrets.STAGING_PAYSTACK_WEBHOOK_SECRET_PREVIOUS }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo "::warning::CLOUDFLARE_API_TOKEN is not configured; staging deployment was not run."
             exit 0
+          fi
+          if [ -z "$JWT_SECRET_KEY" ]; then
+            echo "::warning::STAGING_JWT_SECRET_KEY is not configured; refusing to deploy an API that cannot authenticate requests."
+            exit 0
+          fi
+          jwt_bytes=$(printf '%s' "$JWT_SECRET_KEY" | wc -c | tr -d ' ')
+          if [ "$jwt_bytes" -lt 32 ]; then
+            echo "::error::STAGING_JWT_SECRET_KEY must be at least 32 bytes."
+            exit 1
+          fi
+          printf '%s' "$JWT_SECRET_KEY" | npx wrangler secret put JWT_SECRET_KEY --config wrangler.jsonc
+          if [ -n "$PAYSTACK_SECRET_KEY" ]; then
+            printf '%s' "$PAYSTACK_SECRET_KEY" | npx wrangler secret put PAYSTACK_SECRET_KEY --config wrangler.jsonc
+          fi
+          if [ -n "$PAYSTACK_WEBHOOK_SECRET" ]; then
+            printf '%s' "$PAYSTACK_WEBHOOK_SECRET" | npx wrangler secret put PAYSTACK_WEBHOOK_SECRET --config wrangler.jsonc
+          fi
+          if [ -n "$PAYSTACK_WEBHOOK_SECRET_PREVIOUS" ]; then
+            printf '%s' "$PAYSTACK_WEBHOOK_SECRET_PREVIOUS" | npx wrangler secret put PAYSTACK_WEBHOOK_SECRET_PREVIOUS --config wrangler.jsonc
           fi
           npm run deploy
