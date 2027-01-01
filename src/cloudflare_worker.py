@@ -45,6 +45,13 @@ class HyperdriveASGIMiddleware:
             worker_env = scope.get("env")
             binding = getattr(worker_env, "HYPERDRIVE", None) if worker_env is not None else None
 
+            # The readiness probe uses asyncpg directly, so it can safely run
+            # concurrently without the synchronous SQLAlchemy lock.
+            if scope.get("path") == "/ready":
+                scope["hyperdrive"] = binding
+                await self.application(scope, receive, send)
+                return
+
             # Lock initialization as well as database use. Without this, two
             # simultaneous first requests in a cold isolate could both observe
             # an unconfigured engine and race while binding SessionLocal.
