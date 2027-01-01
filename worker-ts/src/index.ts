@@ -1,0 +1,75 @@
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import type { AppVariables, Env } from "./env";
+import { database } from "./db";
+import { loadActiveIdentity } from "./security";
+
+const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+
+app.use("*", async (c, next) => {
+  const configured = (c.env.CORS_ALLOWED_ORIGINS ?? "")
+    .split(",").map((origin) => origin.trim()).filter(Boolean);
+  const allowed = configured.length
+    ? configured
+    : c.env.APP_ENV === "development"
+      ? ["http://localhost:3000", "http://localhost:5173"]
+      : [];
+  return cors({
+    origin: (origin) => allowed.includes(origin) ? origin : "",
+    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowHeaders: ["Authorization", "Content-Type", "X-Idempotency-Key"],
+    exposeHeaders: ["Retry-After"],
+    credentials: true,
+    maxAge: 600,
+  })(c, next);
+});
+
+app.get("/", (c) => c.json({ message: "Inventory Management API v2" }));
+app.get("/health", (c) => c.json({ status: "ok", version: "2.0.0" }));
+
+app.get("/ready", async (c) => {
+  try {
+    const sql = database(c.env);
+    await sql`SELECT 1 AS ready`;
+    return c.json({ status: "ready", database: "connected" });
+  } catch {
+    return c.json({ status: "not_ready", database: "unavailable" }, 503);
+  }
+});
+
+app.use("/v2/*", async (c, next) => {
+  const authorization = c.req.header("Authorization") ?? "";
+  const [scheme, token] = authorization.split(" ", 2);
+  if (scheme?.toLowerCase() !== "bearer" || !token) {
+    return c.json({ detail: "A valid bearer access token is required" }, 401, {
+      "WWW-Authenticate": "Bearer",
+    });
+  }
+  try {
+    const identity = await loadActiveIdentity(token, c.env);
+    c.set("identity", identity);
+  } catch {
+    return c.json({ detail: "Invalid, expired, or inactive access token" }, 401, {
+      "WWW-Authenticate": "Bearer",
+    });
+  }
+  await next();
+});
+
+app.get("/v2/me", (c) => {
+  const identity = c.get("identity");
+  return c.json({
+    user: { id: identity.userId, email: identity.email },
+    business: { id: identity.tenantId },
+    role: identity.role,
+  });
+});
+
+app.notFound((c) => c.json({ detail: "Route not found" }, 404));
+app.onError((error, c) => {
+  // Do not expose SQL, secrets, stack traces, or provider responses to clients.
+  console.error("Unhandled API error", error.name);
+  return c.json({ detail: "Internal server error" }, 500);
+});
+
+export default app;
