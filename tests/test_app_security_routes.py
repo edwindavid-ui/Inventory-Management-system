@@ -169,6 +169,7 @@ def test_api_requires_auth_and_isolates_business_records(monkeypatch):
         assert first_dashboard.status_code == 200, first_dashboard.text
         assert first_dashboard.json()["inventory"]["product_count"] == 1
         assert first_dashboard.json()["inventory"]["inventory_valuation_at_current_sale_prices"] == 100.0
+        assert first_dashboard.json()["inventory"]["low_stock_count"] == 1
 
         first_movements = client.get("/analytics/stock-movements", headers=first_headers)
         assert first_movements.status_code == 200
@@ -197,6 +198,11 @@ def test_api_requires_auth_and_isolates_business_records(monkeypatch):
         )
         assert order_item.status_code == 201, order_item.text
         order_item_id = order_item.json()["id"]
+
+        dashboard_with_unpaid_order = client.get("/analytics/dashboard", headers=first_headers)
+        assert dashboard_with_unpaid_order.status_code == 200
+        assert dashboard_with_unpaid_order.json()["orders"]["by_status"]["pending"] == 1
+        assert dashboard_with_unpaid_order.json()["orders"]["outstanding_payment_orders"] == 1
 
         monkeypatch.setattr(maiin, "PAYSTACK_SECRET_KEY", "sk_test_unit_test_secret")
         def simulate_paystack_timeout(*args, **kwargs):
