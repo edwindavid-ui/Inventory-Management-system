@@ -95,16 +95,11 @@ async def tenant_authentication_middleware(request: Request, call_next):
         "/auth/claim-legacy",
     }
     path = request.url.path
-    db_lock = request.scope.get("db_operation_lock")
-
     async def call_next_with_db_lock():
-        # Serialize only the synchronous SQLAlchemy portion of a request.
-        # Authentication/rate-limit work and response transmission stay outside
-        # the lock, so slow non-database work cannot block other tenants.
-        if db_lock is None:
-            return await call_next(request)
-        async with db_lock:
-            return await call_next(request)
+        # Cloudflare's outer ASGI adapter serializes the complete request
+        # lifetime for this synchronous SQLAlchemy application. Do not acquire
+        # a second lock here: BaseHTTPMiddleware.call_next() returns before the
+        # response body completes, which can otherwise create lock races.
 
     if request.method == "OPTIONS":
         return await call_next(request)
