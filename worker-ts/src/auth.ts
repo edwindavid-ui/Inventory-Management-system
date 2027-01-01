@@ -125,8 +125,13 @@ auth.post("/register", async (c) => {
       user: { id: row.user_id, email: row.email, role: row.role },
     }, 201);
   } catch (error) {
+    const code = typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code) : "";
+    if (code === "23505") {
+      return c.json({ detail: "An account or business with these details already exists" }, 409);
+    }
     console.error("Registration failed", error instanceof Error ? error.name : "unknown");
-    return c.json({ detail: "An account or business with these details already exists" }, 409);
+    throw error;
   }
 });
 
