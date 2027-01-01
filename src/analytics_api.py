@@ -176,7 +176,19 @@ def sales_history(
     if db.bind.dialect.name == "postgresql":
         # Aggregate in PostgreSQL so response size and Python memory stay bounded
         # by the number of periods, not the number of payment transactions.
-        bucket_start = func.date_trunc(period, models.PaymentTransactionModel.created_at).label("period_start")
+        # Use a whitelisted SQL literal for the date_trunc unit. A bound
+        # parameter is emitted separately in SELECT and GROUP BY by SQLAlchemy;
+        # PostgreSQL then treats date_trunc($1, created_at) and
+        # date_trunc($6, created_at) as different expressions and raises 42803.
+        # period is constrained by FastAPI's Literal enum; the explicit map
+        # keeps SQL construction injection-safe even if called internally.
+        period_sql = literal_column({
+            "day": "'day'",
+            "week": "'week'",
+            "month": "'month'",
+            "year": "'year'",
+        }[period])
+        bucket_start = func.date_trunc(period_sql, models.PaymentTransactionModel.created_at).label("period_start")
         rows = db.query(
             bucket_start,
             func.coalesce(func.sum(models.PaymentTransactionModel.amount), 0).label("revenue"),
