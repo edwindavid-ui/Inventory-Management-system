@@ -267,10 +267,14 @@ jobs:
 
           for path, expected, warning_ms in checks:
               # Warm the isolate before collecting latency samples.
+              first_request_ms = None
               for attempt in range(5):
                   try:
-                      status, payload, _, _ = request(path)
+                      status, payload, elapsed_ms, _ = request(path)
+                      if first_request_ms is None:
+                          first_request_ms = elapsed_ms
                       if status == 200 and isinstance(payload, dict) and payload.get("status") == expected:
+                          print(f"{path} first post-deploy request: {first_request_ms:.1f}ms")
                           break
                   except Exception:
                       pass
