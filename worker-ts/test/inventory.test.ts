@@ -69,4 +69,68 @@ describe("inventory collection pagination", () => {
     expect(response.status).toBe(200);
     expect(mocks.transaction).toHaveBeenCalledTimes(1);
   });
+
+  it("serves product detail through the tenant-scoped query", async () => {
+    setupDatabase([{ id: 9, name: "Monitor", quantity: 4 }]);
+    const response = await app.request("/v2/products/9", {}, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ id: 9, name: "Monitor" });
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects malformed product identifiers before querying", async () => {
+    const response = await app.request("/v2/products/not-a-number", {}, env);
+    expect(response.status).toBe(422);
+    expect(mocks.database).not.toHaveBeenCalled();
+  });
+
+  it("updates a product without accepting stock changes", async () => {
+    setupDatabase([{ id: 9, name: "Monitor", quantity: 4, price: 200 }]);
+    const response = await app.request("/v2/products/9", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ price: 200 }),
+    }, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ id: 9, quantity: 4 });
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects attempts to change product stock through product editing", async () => {
+    const response = await app.request("/v2/products/9", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ quantity: 99 }),
+    }, env);
+    expect(response.status).toBe(422);
+    expect(mocks.database).not.toHaveBeenCalled();
+  });
+
+  it("creates suppliers using the active tenant context", async () => {
+    setupDatabase([{ id: 3, name: "ABC Supplies", email: "abc@example.com", phone: "08000000000" }]);
+    const response = await app.request("/v2/suppliers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "ABC Supplies", email: "ABC@example.com", phone: "08000000000" }),
+    }, env);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ id: 3, email: "abc@example.com" });
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists suppliers with bounded pagination", async () => {
+    setupDatabase([{ id: 3, name: "ABC Supplies" }]);
+    const response = await app.request("/v2/suppliers?skip=0&limit=20", {}, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([{ id: 3, name: "ABC Supplies" }]);
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns customer detail only through the active tenant query", async () => {
+    setupDatabase([{ id: 11, full_name: "Test Customer", email: "customer@example.com" }]);
+    const response = await app.request("/v2/customers/11", {}, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ id: 11, full_name: "Test Customer" });
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+  });
 });
