@@ -11,7 +11,6 @@ from database import SessionLocal
 from typing import Literal
 import models
 import os
-import httpx
 import uuid
 from fastapi import Request
 from fastapi.middleware.gzip import GZipMiddleware
@@ -1017,6 +1016,7 @@ def initialize_payment(
 
     # Persist the reference before calling Paystack. If the network times out
     # after Paystack accepts the request, the webhook can still find this row.
+    import httpx  # Load the HTTP client only for Paystack requests.
     try:
         response = httpx.post(
             f"{PAYSTACK_BASE_URL}/transaction/initialize",
@@ -1104,6 +1104,7 @@ def reconcile_payment_reference(reference: str, db: Session = Depends(get_db)):
     transaction_id = snapshot.id
     db.rollback()
 
+    import httpx  # Load the HTTP client only for Paystack requests.
     try:
         response = httpx.get(
             f"{PAYSTACK_BASE_URL}/transaction/verify/{reference}",
