@@ -20,6 +20,9 @@ if len(JWT_SECRET) < 32:
 
 EMAIL = "staging-performance-v2@inventory.example.com"
 SLUG = "staging-performance-check-v2"
+SEED_TAG = sha256(SLUG.encode()).hexdigest()[:10]
+CATEGORY_NAME = f"Staging Performance Category {SEED_TAG}"
+CUSTOMER_EMAIL = f"staging-performance-{SEED_TAG}@inventory.example.com"
 PASSWORD = "Perf-" + sha256((JWT_SECRET + ":staging-performance-check").encode()).hexdigest()[:48]
 
 
@@ -84,14 +87,14 @@ def ensure_representative_staging_data(token):
     if not isinstance(categories, list):
         raise SystemExit("Unexpected categories response shape")
     category = next(
-        (row for row in categories if row.get("name") == "Staging Performance Category"),
+        (row for row in categories if row.get("name") == CATEGORY_NAME),
         None,
     )
     if category is None:
         status, category, _ = call(
             "/categories",
             method="POST",
-            payload={"name": "Staging Performance Category"},
+            payload={"name": CATEGORY_NAME},
             token=token,
         )
         if status not in (200, 201):
@@ -116,7 +119,7 @@ def ensure_representative_staging_data(token):
     # analytics without making the benchmark itself exhaust Worker resources.
     if not products:
         for index in range(1, 21):
-            name = f"Staging Performance Product {index:03d}"
+            name = f"Staging Performance {SEED_TAG} Product {index:03d}"
             if name in product_by_name:
                 continue
             status, product, _ = call(
@@ -147,7 +150,7 @@ def ensure_representative_staging_data(token):
     if not isinstance(customers, list):
         raise SystemExit("Unexpected customers response shape")
     customer = next(
-        (row for row in customers if row.get("email") == "staging-performance@inventory.example.com"),
+        (row for row in customers if row.get("email") == CUSTOMER_EMAIL),
         None,
     )
     if customer is None:
@@ -156,7 +159,7 @@ def ensure_representative_staging_data(token):
             method="POST",
             payload={
                 "full_name": "Staging Performance Customer",
-                "email": "staging-performance@inventory.example.com",
+                "email": CUSTOMER_EMAIL,
             },
             token=token,
         )
@@ -174,7 +177,7 @@ def ensure_representative_staging_data(token):
         )
     if not isinstance(orders, list):
         raise SystemExit("Unexpected orders response shape")
-    seed_product_id = products[0]["id"] if products else product_by_name["Staging Performance Product 001"]["id"]
+    seed_product_id = products[0]["id"] if products else product_by_name[f"Staging Performance {SEED_TAG} Product 001"]["id"]
     for index in range(len(orders) + 1, 11):
         status, order, _ = call(
             "/orders",
