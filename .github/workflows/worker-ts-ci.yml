@@ -28,6 +28,11 @@ jobs:
           node-version: "22"
       - name: Install dependencies
         run: npm install
+      - name: Report dependency security advisories
+        run: |
+          npm audit --json > npm-audit-all.json || true
+          npm audit --omit=dev --json > npm-audit-production.json || true
+          node -e "for (const file of ['npm-audit-all.json','npm-audit-production.json']) { const a = require('./' + file); console.log(file, JSON.stringify(a.metadata?.vulnerabilities ?? {})); for (const [name, v] of Object.entries(a.vulnerabilities ?? {})) console.log(name + ': ' + v.severity + ', direct=' + v.isDirect + ', fix=' + JSON.stringify(v.fixAvailable)); }"
       - name: TypeScript typecheck
         run: npm run typecheck
       - name: Unit tests
