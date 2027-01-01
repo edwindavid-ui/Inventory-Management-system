@@ -197,4 +197,27 @@ describe("inventory collection pagination", () => {
     expect(response.status).toBe(403);
     expect(mocks.database).not.toHaveBeenCalled();
   });
+  it("returns a conflict only for a real product uniqueness violation", async () => {
+    setupDatabase();
+    mocks.transaction.mockRejectedValueOnce(Object.assign(new Error("duplicate"), { code: "23505" }));
+    const response = await request("/v2/products", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Laptop", quantity: 8, price: 250000, category_id: 2 }),
+    }, env);
+    expect(response.status).toBe(409);
+  });
+
+  it("does not disguise unexpected product database failures as conflicts", async () => {
+    setupDatabase();
+    mocks.transaction.mockRejectedValueOnce(Object.assign(new Error("database unavailable"), { code: "08006" }));
+    const response = await request("/v2/products", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Laptop", quantity: 8, price: 250000, category_id: 2 }),
+    }, env);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ detail: "Internal server error" });
+  });
+
 });
