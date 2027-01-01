@@ -6,7 +6,7 @@ import { database } from "./db";
 import { signAccessToken } from "./security";
 import type { Env } from "./env";
 
-const auth = new Hono<{ Bindings: Env }>();
+const auth = new Hono<{ Bindings: Env }>();\n\nauth.use("*", async (c, next) => {\n  const limiter = c.env.AUTH_RATE_LIMITER;\n  if (!limiter) {\n    if (c.env.APP_ENV !== "development") return c.json({ detail: "Authentication protection is not configured" }, 503);\n    return next();\n  }\n  const ip = c.req.header("CF-Connecting-IP") ?? "unknown";\n  const result = await limiter.limit({ key: ip });\n  if (!result.success) return c.json({ detail: "Too many authentication attempts; try again shortly" }, 429, { "Retry-After": "60" });\n  await next();\n});
 const registerSchema = z.object({
   business_name: z.string().trim().min(2).max(160),
   business_slug: z.string().trim().min(3).max(180).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
