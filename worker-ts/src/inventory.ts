@@ -99,8 +99,16 @@ export async function createProduct(c: Ctx) {
     if (!product) return c.json({ detail: "Category or supplier not found in this business" }, 404);
     return c.json(product, 201);
   } catch (error) {
+    const code = typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code) : "";
+    if (code === "23505") {
+      return c.json({ detail: "A conflicting product record already exists" }, 409);
+    }
+    if (code === "23503" || code === "23514") {
+      return c.json({ detail: "Product references or values violate a database constraint" }, 422);
+    }
     console.error("Product create failed", error instanceof Error ? error.name : "unknown");
-    return c.json({ detail: "Unable to create product" }, 409);
+    throw error;
   }
 }
 
