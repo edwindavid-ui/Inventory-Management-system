@@ -13,15 +13,17 @@ function jwtKey(env: Env): Uint8Array {
 }
 
 export async function verifyAccessToken(token: string, env: Env) {
+  // Existing Python access tokens do not contain issuer/audience claims.
+  // Keep the original HS256 + type=access contract so users are not forced
+  // to re-authenticate or reset credentials during the backend migration.
   const { payload } = await jwtVerify(token, jwtKey(env), {
     algorithms: ["HS256"],
-    issuer: "inventory-management-api",
-    audience: "inventory-management-client",
   });
   if (
     typeof payload.sub !== "string" ||
     typeof payload.tenant_id !== "number" ||
-    typeof payload.role !== "string"
+    typeof payload.role !== "string" ||
+    payload.type !== "access"
   ) throw new Error("Invalid access-token claims");
   return payload;
 }
