@@ -574,17 +574,21 @@ def sales_forecast(
 ):
     today = datetime.now(timezone.utc).date()
     start_date = today - timedelta(days=history_days - 1)
-    transactions = db.query(models.PaymentTransactionModel).filter(
+    # Aggregate in PostgreSQL instead of loading every payment row into Worker memory.
+    daily_rows = db.query(
+        func.date(models.PaymentTransactionModel.created_at).label("sales_day"),
+        func.coalesce(func.sum(models.PaymentTransactionModel.amount), 0).label("daily_revenue"),
+    ).filter(
         models.PaymentTransactionModel.status == "success",
         models.PaymentTransactionModel.created_at >= _utc_day_start(start_date),
+    ).group_by(
+        func.date(models.PaymentTransactionModel.created_at),
     ).all()
 
-    revenue_by_day = defaultdict(float)
-    for transaction in transactions:
-        created_at = transaction.created_at
-        if created_at.tzinfo is None:
-            created_at = created_at.replace(tzinfo=timezone.utc)
-        revenue_by_day[created_at.date()] += float(transaction.amount)
+    revenue_by_day = {
+        row.sales_day: float(row.daily_revenue or 0)
+        for row in daily_rows
+    }
 
     daily_values = [
         revenue_by_day.get(start_date + timedelta(days=offset), 0.0)
