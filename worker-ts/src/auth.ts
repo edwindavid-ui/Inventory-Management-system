@@ -1,9 +1,8 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { argon2id } from "hash-wasm";
-import { verifyPassword } from "./security";
 import { database } from "./db";
-import { signAccessToken } from "./security";
+import { signAccessToken, verifyPassword } from "./security";
 import type { Env } from "./env";
 
 const auth = new Hono<{ Bindings: Env }>();
@@ -31,6 +30,8 @@ const loginSchema = z.object({
   business_slug: z.string().trim().min(3).max(180),
 });
 const tokenSchema = z.object({ refresh_token: z.string().min(32).max(256) });
+// Fixed-cost verification for unknown/inactive accounts reduces email enumeration by timing.
+const DUMMY_PASSWORD_HASH = "$argon2id$v=19$m=19456,t=2,p=1$2rHUmgq1R7MQn0i4I0VxPA$xOkFze2ZARG5UXRAseWV2mzLmL0lV8ZmZF96zZZ9hyU";
 
 type Role = "owner" | "admin" | "manager" | "staff";
 type AuthIdentity = { userId: number; tenantId: number; role: Role; email: string };
@@ -149,7 +150,8 @@ auth.post("/login", async (c) => {
     tenant_id:number; tenant_name:string; slug:string; tenant_active:boolean;
     role:Role|null; membership_active:boolean|null;
   }|undefined;
-  if (!row || !row.user_active || !row.tenant_active || !(await verifyPassword(p.password, row.password_hash))) {
+  const passwordValid = await verifyPassword(p.password, row?.password_hash ?? DUMMY_PASSWORD_HASH);
+  if (!row || !row.user_active || !row.tenant_active || !passwordValid) {
     return c.json({ detail: "Invalid email, password, or business" }, 401);
   }
   if (!row.membership_active || !row.role) {
