@@ -93,8 +93,13 @@ members.post("/members", async (c) => {
     const email = row.email ?? p.email;
     return c.json({ ...row, email }, 201);
   } catch (error) {
+    const code = typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code) : "";
+    if (code === "23505") {
+      return c.json({ detail: "The account or business membership already exists" }, 409);
+    }
     console.error("Member creation failed", error instanceof Error ? error.name : "unknown");
-    return c.json({ detail: "The account or business membership already exists" }, 409);
+    throw error;
   }
 });
 
