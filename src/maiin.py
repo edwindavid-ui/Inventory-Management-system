@@ -51,36 +51,38 @@ app.include_router(analytics_router)
 
 
 def _authenticate_request_identity(claims):
-    """Load and detach the current membership identity using a short-lived DB session."""
+    """Load active user, tenant and membership in one indexed query."""
     auth_db = SessionLocal()
     try:
-        membership = auth_db.query(models.MembershipModel).filter(
+        identity_row = auth_db.query(
+            models.MembershipModel.tenant_id,
+            models.MembershipModel.user_id,
+            models.MembershipModel.role,
+        ).join(
+            models.UserModel,
+            models.UserModel.id == models.MembershipModel.user_id,
+        ).join(
+            models.TenantModel,
+            models.TenantModel.id == models.MembershipModel.tenant_id,
+        ).filter(
             models.MembershipModel.user_id == claims["sub"],
             models.MembershipModel.tenant_id == claims["tenant_id"],
             models.MembershipModel.is_active.is_(True),
-        ).first()
-        user = auth_db.query(models.UserModel).filter(
-            models.UserModel.id == claims["sub"],
             models.UserModel.is_active.is_(True),
-        ).first()
-        tenant = auth_db.query(models.TenantModel).filter(
-            models.TenantModel.id == claims["tenant_id"],
             models.TenantModel.is_active.is_(True),
         ).first()
 
-        if membership is None or user is None or tenant is None:
+        if identity_row is None:
             return {"error": "inactive"}
-
-        # Copy scalar identity values before closing the session. No ORM object
-        # or open database connection is retained while the endpoint executes.
-        identity = {
-            "tenant_id": tenant.id,
-            "user_id": user.id,
-            "role": membership.role,
-        }
-        if membership.role != claims["role"]:
+        if identity_row.role != claims["role"]:
             return {"error": "role_changed"}
-        return identity
+
+        # Return only scalar identity data; no ORM instance or session escapes.
+        return {
+            "tenant_id": identity_row.tenant_id,
+            "user_id": identity_row.user_id,
+            "role": identity_row.role,
+        }
     finally:
         auth_db.close()
 
@@ -94,6 +96,17 @@ async def tenant_authentication_middleware(request: Request, call_next):
         "/auth/claim-legacy",
     }
     path = request.url.path
+    db_lock = request.scope.get("db_operation_lock")
+
+    async def call_next_with_db_lock():
+        # Serialize only the synchronous SQLAlchemy portion of a request.
+        # Authentication/rate-limit work and response transmission stay outside
+        # the lock, so slow non-database work cannot block other tenants.
+        if db_lock is None:
+            return await call_next(request)
+        async with db_lock:
+            return await call_next(request)
+
     if request.method == "OPTIONS":
         return await call_next(request)
     if path.startswith(("/docs/", "/redoc/")):
@@ -123,7 +136,9 @@ async def tenant_authentication_middleware(request: Request, call_next):
             )
 
     if path in public_paths:
-        return await call_next(request)
+        if path in {"/", "/health", "/ready", "/docs", "/redoc", "/openapi.json"}:
+            return await call_next(request)
+        return await call_next_with_db_lock()
 
     authorization = request.headers.get("Authorization", "")
     scheme, _, token = authorization.partition(" ")
@@ -146,9 +161,13 @@ async def tenant_authentication_middleware(request: Request, call_next):
     # SQLAlchemy is synchronous in this application. Run membership lookups
     # off the event loop, and close their session before entering the endpoint.
     if os.getenv("CLOUDFLARE_WORKERS") == "1":
-        # Cloudflare Python Workers are single-threaded; keep the synchronous
-        # Hyperdrive lookup on the current isolate instead of starting a thread.
-        identity = _authenticate_request_identity(claims)
+        # Cloudflare requires synchronous SQLAlchemy operations to be serialized.
+        # Lock only this lookup, not the later rate-limit wait or whole request.
+        if db_lock is None:
+            identity = _authenticate_request_identity(claims)
+        else:
+            async with db_lock:
+                identity = _authenticate_request_identity(claims)
     else:
         identity = await run_in_threadpool(_authenticate_request_identity, claims)
     if identity.get("error") == "inactive":
@@ -201,7 +220,7 @@ async def tenant_authentication_middleware(request: Request, call_next):
                 content={"detail": "Rate limit service unavailable" if status == 503 else "Too many requests"},
                 headers={"Retry-After": str(retry_after)},
             )
-        return await call_next(request)
+        return await call_next_with_db_lock()
     finally:
         reset_request_identity(identity_tokens)
 
