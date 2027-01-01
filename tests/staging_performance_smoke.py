@@ -77,6 +77,8 @@ def ensure_representative_staging_data(token):
         raise SystemExit(f"Could not inspect staging categories: HTTP {status}: {categories}")
     if isinstance(categories, dict):
         categories = categories.get("categories", categories.get("items", categories.get("results", categories.get("data", []))))
+    if isinstance(categories, dict) and not isinstance(categories.get("categories"), list):
+        categories = [value for value in categories.values() if isinstance(value, dict)]
     if not isinstance(categories, list):
         raise SystemExit("Unexpected categories response shape")
     category = next(
@@ -99,6 +101,8 @@ def ensure_representative_staging_data(token):
         raise SystemExit(f"Could not inspect staging products: HTTP {status}: {products}")
     if isinstance(products, dict):
         products = products.get("products", products.get("items", products.get("results", products.get("data", []))))
+    if isinstance(products, dict) and not isinstance(products.get("products"), list):
+        products = [value for value in products.values() if isinstance(value, dict)]
     if not isinstance(products, list):
         raise SystemExit(f"Unexpected products response shape: {type(products).__name__}")
     product_by_name = {row.get("name"): row for row in products}
@@ -130,6 +134,8 @@ def ensure_representative_staging_data(token):
         raise SystemExit(f"Could not inspect staging customers: HTTP {status}: {customers}")
     if isinstance(customers, dict):
         customers = customers.get("customers", customers.get("items", customers.get("results", customers.get("data", []))))
+    if isinstance(customers, dict) and not isinstance(customers.get("customers"), list):
+        customers = [value for value in customers.values() if isinstance(value, dict)]
     if not isinstance(customers, list):
         raise SystemExit("Unexpected customers response shape")
     customer = next(
@@ -154,6 +160,8 @@ def ensure_representative_staging_data(token):
         raise SystemExit(f"Could not inspect staging orders: HTTP {status}: {orders}")
     if isinstance(orders, dict):
         orders = orders.get("orders", orders.get("items", orders.get("results", orders.get("data", []))))
+    if isinstance(orders, dict) and not isinstance(orders.get("orders"), list):
+        orders = [value for value in orders.values() if isinstance(value, dict)]
     if not isinstance(orders, list):
         raise SystemExit("Unexpected orders response shape")
     seed_product_id = product_by_name["Staging Performance Product 001"]["id"]
