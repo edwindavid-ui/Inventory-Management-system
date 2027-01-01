@@ -1,9 +1,10 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { AppVariables, Env } from "./env";
 import { database } from "./db";
 import { hashPassword } from "./auth";
 
+type Ctx = Context<{ Bindings: Env; Variables: AppVariables }>;
 const members = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 const createSchema = z.object({
   email: z.string().trim().email().max(255).transform(v => v.toLowerCase()),
@@ -15,7 +16,7 @@ const roleSchema = z.object({ role: z.enum(["admin", "manager", "staff"]) });
 function canManage(role: string): boolean {
   return role === "owner" || role === "admin";
 }
-function denied(c: Parameters<Parameters<typeof members.get>[1]>[0]) {
+function denied(c: Ctx) {
   return c.json({ detail: "Only business owners and admins can manage members" }, 403);
 }
 
