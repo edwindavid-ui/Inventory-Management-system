@@ -44,8 +44,11 @@ members.post("/members", async (c) => {
   }
   const sql = database(c.env);
   try {
-    const existing = await sql`SELECT id FROM users WHERE email = ${p.email} LIMIT 1`;
-    const existingUser = existing[0] as { id: number } | undefined;
+    const existing = await sql`SELECT id, is_active FROM users WHERE email = ${p.email} LIMIT 1`;
+    const existingUser = existing[0] as { id: number; is_active: boolean } | undefined;
+    if (existingUser && !existingUser.is_active) {
+      return c.json({ detail: "This account is inactive and cannot be added to a business" }, 403);
+    }
     if (existingUser && p.password) {
       return c.json({ detail: "This email already has an account; omit the password to add its membership" }, 409);
     }
@@ -56,7 +59,8 @@ members.post("/members", async (c) => {
     if (existingUser) {
       rows = await sql`
         INSERT INTO memberships (user_id, tenant_id, role, is_active)
-        VALUES (${existingUser.id}, ${actor.tenantId}, ${p.role}, TRUE)
+        SELECT id, ${actor.tenantId}, ${p.role}, TRUE
+        FROM users WHERE id = ${existingUser.id} AND is_active = TRUE
         RETURNING id AS membership_id, user_id, role, is_active
       `;
     } else {
