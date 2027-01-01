@@ -28,6 +28,7 @@ for _key in _APPLICATION_ENV_KEYS:
 
 from database import configure_hyperdrive
 from maiin import app
+from request_telemetry import RequestTelemetryASGIMiddleware
 
 
 class HyperdriveASGIMiddleware:
@@ -79,4 +80,6 @@ class HyperdriveASGIMiddleware:
         await self.application(scope, receive, send)
 
 
-Default = asgi.entrypoint(HyperdriveASGIMiddleware(app))
+Default = asgi.entrypoint(
+    HyperdriveASGIMiddleware(RequestTelemetryASGIMiddleware(app))
+)
