@@ -18,8 +18,8 @@ JWT_SECRET = os.environ.get("JWT_SECRET_KEY", "")
 if len(JWT_SECRET) < 32:
     raise SystemExit("JWT_SECRET_KEY is unavailable or too short for staging benchmark authentication")
 
-EMAIL = "staging-performance@inventory.example.com"
-SLUG = "staging-performance-check"
+EMAIL = "staging-performance-v2@inventory.example.com"
+SLUG = "staging-performance-check-v2"
 PASSWORD = "Perf-" + sha256((JWT_SECRET + ":staging-performance-check").encode()).hexdigest()[:48]
 
 
