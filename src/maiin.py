@@ -149,13 +149,8 @@ async def tenant_authentication_middleware(request: Request, call_next):
     # SQLAlchemy is synchronous in this application. Run membership lookups
     # off the event loop, and close their session before entering the endpoint.
     if os.getenv("CLOUDFLARE_WORKERS") == "1":
-        # Cloudflare requires synchronous SQLAlchemy operations to be serialized.
-        # Lock only this lookup, not the later rate-limit wait or whole request.
-        if db_lock is None:
-            identity = _authenticate_request_identity(claims)
-        else:
-            async with db_lock:
-                identity = _authenticate_request_identity(claims)
+        # The outer Cloudflare ASGI adapter serializes the full request lifetime.
+        identity = _authenticate_request_identity(claims)
     else:
         identity = await run_in_threadpool(_authenticate_request_identity, claims)
     if identity.get("error") == "inactive":
@@ -208,7 +203,7 @@ async def tenant_authentication_middleware(request: Request, call_next):
                 content={"detail": "Rate limit service unavailable" if status == 503 else "Too many requests"},
                 headers={"Retry-After": str(retry_after)},
             )
-        return await call_next_with_db_lock()
+        return await call_next(request)
     finally:
         reset_request_identity(identity_tokens)
 
