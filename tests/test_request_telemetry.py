@@ -57,6 +57,10 @@ def test_request_telemetry_logs_route_template_not_query_string(capsys):
     assert record["status"] == 200
     assert record["duration_ms"] >= 0
     assert record["sql_count"] == 0
+    assert record["response_start_ms"] is not None
+    assert record["response_stream_ms"] is not None
+    assert record["response_start_ms"] >= 0
+    assert record["response_stream_ms"] >= 0
     assert "private@example.com" not in json.dumps(record)
     assert "secret" not in json.dumps(record)
     assert sent[0]["status"] == 200
