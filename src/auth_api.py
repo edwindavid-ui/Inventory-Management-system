@@ -16,6 +16,7 @@ from auth_security import (
     create_refresh_token,
     hash_password,
     hash_refresh_token,
+    password_needs_rehash,
     refresh_token_expiry,
     verify_password,
 )
@@ -153,6 +154,12 @@ def login(payload: LoginRequest, db: Session = Depends(get_auth_db)):
         raise HTTPException(status_code=401, detail="Invalid email, password, or business")
     if not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid email, password, or business")
+
+    # Upgrade a verified legacy Argon2/bcrypt hash in the same transaction as
+    # refresh-session creation. Existing credentials remain valid; subsequent
+    # logins use the Worker-compatible current hash format.
+    if password_needs_rehash(user.password_hash):
+        user.password_hash = hash_password(payload.password)
 
     membership = db.query(models.MembershipModel).filter(
         models.MembershipModel.user_id == user.id,
