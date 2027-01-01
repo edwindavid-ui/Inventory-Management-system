@@ -147,7 +147,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE || secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACC_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACC_ID }}
       JWT_SECRET_KEY: ${{ secrets.JWT_TOKEN || secrets.JWT_SECRET_KEY }}
       LEGACY_TENANT_CLAIM_SECRET: ${{ secrets.LEGACY_TENANT_CLAIM_SECRET }}
       PAYSTACK_SECRET_KEY: ${{ secrets.PAYSTACK_SECRET_KEY }}
