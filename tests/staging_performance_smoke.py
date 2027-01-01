@@ -51,6 +51,16 @@ def call(path, *, method="GET", payload=None, token=None):
 
 
 def authenticate():
+    login_payload = {"email": EMAIL, "business_slug": SLUG, "password": PASSWORD}
+
+    # Prefer login for an already-provisioned staging identity. Re-registering
+    # on every run adds unnecessary password hashing and database work.
+    status, body, _ = call("/auth/login", method="POST", payload=login_payload)
+    if status == 200 and body.get("access_token"):
+        return body["access_token"]
+    if status not in (401, 403):
+        raise SystemExit(f"Could not authenticate the staging benchmark identity: HTTP {status}: {body}")
+
     registration = {
         "business_name": "Staging Performance Check",
         "business_slug": SLUG,
@@ -58,16 +68,12 @@ def authenticate():
         "password": PASSWORD,
     }
     status, body, _ = call("/auth/register", method="POST", payload=registration)
-    if status == 201:
+    if status == 201 and body.get("access_token"):
         return body["access_token"]
     if status != 409:
         raise SystemExit(f"Could not provision the staging benchmark identity: HTTP {status}: {body}")
 
-    status, body, _ = call(
-        "/auth/login",
-        method="POST",
-        payload={"email": EMAIL, "business_slug": SLUG, "password": PASSWORD},
-    )
+    status, body, _ = call("/auth/login", method="POST", payload=login_payload)
     if status != 200 or not body.get("access_token"):
         raise SystemExit(f"Could not authenticate the existing staging benchmark identity: HTTP {status}: {body}")
     return body["access_token"]
