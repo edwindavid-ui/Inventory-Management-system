@@ -72,12 +72,28 @@ export async function createProduct(c: Ctx) {
   const p = parsed.data;
   try {
     const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
-      INSERT INTO products (tenant_id, name, quantity, price, category_id, supplier_id)
-      SELECT ${tenantId}, ${p.name}, ${p.quantity}, ${p.price}, ${p.category_id}, ${p.supplier_id ?? null}
-      WHERE EXISTS (SELECT 1 FROM categories WHERE tenant_id = ${tenantId} AND id = ${p.category_id})
-        AND (${p.supplier_id ?? null}::bigint IS NULL OR EXISTS
-          (SELECT 1 FROM suppliers WHERE tenant_id = ${tenantId} AND id = ${p.supplier_id ?? null}))
-      RETURNING id, name, quantity, price, category_id, supplier_id
+      WITH created AS (
+        INSERT INTO products (tenant_id, name, quantity, price, category_id, supplier_id)
+        SELECT ${tenantId}, ${p.name}, ${p.quantity}, ${p.price}, ${p.category_id}, ${p.supplier_id ?? null}
+        WHERE EXISTS (SELECT 1 FROM categories WHERE tenant_id = ${tenantId} AND id = ${p.category_id})
+          AND (${p.supplier_id ?? null}::bigint IS NULL OR EXISTS
+            (SELECT 1 FROM suppliers WHERE tenant_id = ${tenantId} AND id = ${p.supplier_id ?? null}))
+        RETURNING id, tenant_id, name, quantity, price, category_id, supplier_id
+      ),
+      opening_movement AS (
+        INSERT INTO stock_movements (
+          tenant_id, product_id, product_name, movement_type,
+          quantity_change, reference_type, reference_id, note
+        )
+        SELECT tenant_id, id, name, 'opening_stock',
+               quantity, 'product', id, 'Initial stock at product creation'
+        FROM created
+        WHERE quantity > 0
+        RETURNING product_id
+      )
+      SELECT created.id, created.name, created.quantity, created.price,
+             created.category_id, created.supplier_id
+      FROM created
     `);
     const product = rows[0];
     if (!product) return c.json({ detail: "Category or supplier not found in this business" }, 404);
