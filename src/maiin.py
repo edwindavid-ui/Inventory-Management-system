@@ -12,7 +12,10 @@ from typing import Literal
 import models
 import os
 import httpx
-import asyncpg
+try:
+    import asyncpg
+except ImportError:  # asyncpg is only required by the Cloudflare Hyperdrive readiness path.
+    asyncpg = None
 import uuid
 from fastapi import Request
 from fastapi.middleware.gzip import GZipMiddleware
@@ -237,6 +240,8 @@ def health_check():
 async def readiness_check(request: Request):
     binding = request.scope.get("hyperdrive")
     if binding is not None:
+        if asyncpg is None:
+            raise HTTPException(status_code=503, detail="Asynchronous PostgreSQL driver is unavailable")
         # asyncpg is Cloudflare's recommended asynchronous PostgreSQL driver.
         # Hyperdrive owns the upstream pool, so connect and close per request.
         connection = None
