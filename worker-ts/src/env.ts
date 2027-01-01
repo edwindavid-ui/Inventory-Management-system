@@ -7,7 +7,7 @@ export interface Env {
   LEGACY_TENANT_CLAIM_SECRET?: string;
   CORS_ALLOWED_ORIGINS?: string;
   APP_ENV: string;
-  TRUST_PROXY_HEADERS?: string;
+  TRUST_PROXY_HEADERS?: string;\n  AUTH_RATE_LIMITER?: { limit(input: { key: string }): Promise<{ success: boolean }> };
 }
 
 export interface Identity {
