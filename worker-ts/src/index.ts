@@ -4,6 +4,7 @@ import type { AppVariables, Env } from "./env";
 import { database } from "./db";
 import { loadActiveIdentity } from "./security";
 import { authRoutes, logoutSession } from "./auth";
+import { memberRoutes } from "./members";
 import { z } from "zod";
 import { listProducts, createProduct, listCategories, createCategory, listCustomers, createCustomer } from "./inventory";
 
@@ -80,6 +81,8 @@ app.post("/v2/auth/logout", async (c) => {
     return c.json({ detail: "Unable to revoke session" }, 503);
   }
 });
+
+app.route("/v2/auth", memberRoutes);
 
 app.get("/v2/me", (c) => {
   const identity = c.get("identity");
