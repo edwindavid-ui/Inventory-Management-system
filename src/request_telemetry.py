@@ -55,6 +55,8 @@ class RequestTelemetryASGIMiddleware:
         metrics = {"sql_ms": 0.0, "sql_count": 0}
         token = _current_metrics.set(metrics)
         status_code = 500
+        response_start_ms = None
+        response_complete_ms = None
 
         try:
             # Hyperdrive configures the engine before this inner ASGI app runs.
@@ -67,10 +69,14 @@ class RequestTelemetryASGIMiddleware:
                 pass
 
             async def send_with_status(message):
-                nonlocal status_code
-                if message.get("type") == "http.response.start":
+                nonlocal status_code, response_start_ms, response_complete_ms
+                message_type = message.get("type")
+                if message_type == "http.response.start":
                     status_code = int(message.get("status", 500))
+                    response_start_ms = (time.perf_counter_ns() - started) / 1_000_000
                 await send(message)
+                if message_type == "http.response.body" and not message.get("more_body", False):
+                    response_complete_ms = (time.perf_counter_ns() - started) / 1_000_000
 
             await self.application(scope, receive, send_with_status)
         finally:
@@ -85,6 +91,11 @@ class RequestTelemetryASGIMiddleware:
                 "duration_ms": round(elapsed_ms, 2),
                 "sql_ms": round(metrics["sql_ms"], 2),
                 "sql_count": metrics["sql_count"],
+                # Time until response headers are emitted approximates app-side
+                # work plus middleware/DB waits; body time is reported separately.
+                "response_start_ms": round(response_start_ms, 2) if response_start_ms is not None else None,
+                "response_stream_ms": round(max(0.0, response_complete_ms - response_start_ms), 2)
+                    if response_start_ms is not None and response_complete_ms is not None else None,
             }
             try:
                 print(json.dumps(record, separators=(",", ":"), sort_keys=True), flush=True)
