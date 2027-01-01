@@ -14,7 +14,10 @@
     {
       "name": "AUTH_RATE_LIMITER",
       "namespace_id": "867530921",
-      "simple": { "limit": 10, "period": 60 }
+      "simple": {
+        "limit": 10,
+        "period": 60
+      }
     }
   ],
   "hyperdrive": [
@@ -22,5 +25,8 @@
       "binding": "HYPERDRIVE",
       "id": "342919aac3774d91a3810b566e744925"
     }
+  ],
+  "compatibility_flags": [
+    "nodejs_compat"
   ]
 }
