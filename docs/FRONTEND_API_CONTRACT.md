@@ -2,6 +2,61 @@
 
 This document describes the routes and behavior currently implemented in `maiin.py`, `auth_api.py`, and `analytics_api.py`. It is a snapshot of the feature branch, not a promise that every legacy route is a permanent public API. Confirm the deployed OpenAPI schema before production integration.
 
+> **Rebuild branch status (TypeScript Worker):** This document originally described the Python/FastAPI feature branch. The separate `rebuild/cloudflare-typescript-api` branch currently implements only the v2 routes listed below. Do not treat the broader Python route inventory later in this document as implemented by the TypeScript Worker.
+
+## TypeScript Worker v2 — currently implemented contract
+
+Base prefix: `/v2` for authenticated business routes. Public authentication routes use `/auth`.
+
+| Method | Path | Access | Purpose |
+| --- | --- | --- | --- |
+| GET | `/health` | Public | Liveness check; no database query |
+| GET | `/ready` | Public | Database connectivity check |
+| POST | `/auth/register` | Public + edge rate limit | Create a business, owner, membership and refresh session |
+| POST | `/auth/login` | Public + edge rate limit | Authenticate email/password against business slug |
+| POST | `/auth/refresh` | Public + edge rate limit | Rotate an opaque refresh token |
+| GET | `/v2/me` | Bearer | Current user, business ID and role |
+| POST | `/v2/auth/logout` | Bearer | Revoke the supplied refresh session |
+| GET | `/v2/auth/members` | Owner/admin | List members in the current business |
+| POST | `/v2/auth/members` | Owner/admin | Add an existing account or create a new member |
+| PATCH | `/v2/auth/members/{membership_id}` | Owner/admin | Change a member role and revoke their refresh sessions |
+| DELETE | `/v2/auth/members/{membership_id}` | Owner/admin | Deactivate a member and revoke their refresh sessions |
+| GET/POST | `/v2/products` | Bearer | List/create products |
+| GET/POST | `/v2/categories` | Bearer | List/create categories |
+| GET/POST | `/v2/customers` | Bearer | List/create customers |
+
+Registration request:
+```json
+{
+  "business_name": "Example Store",
+  "business_slug": "example-store",
+  "email": "owner@example.com",
+  "password": "minimum-12-characters"
+}
+```
+
+Login request:
+```json
+{
+  "email": "owner@example.com",
+  "password": "your-password",
+  "business_slug": "example-store"
+}
+```
+
+Refresh and logout request:
+```json
+{ "refresh_token": "<opaque-refresh-token>" }
+```
+
+Authentication currently uses Argon2id with the same parameters as the Python backend, 15-minute access JWTs, and 30-day opaque refresh tokens stored as SHA-256 hashes. Refresh-token rotation detects replay and revokes active refresh sessions for that user/business. Access tokens are revalidated against active user, tenant and membership records on each protected request.
+
+The Worker has a Cloudflare Rate Limiting binding configured for 10 authentication requests per minute per client IP and Cloudflare location. Cloudflare documents this limiter as approximate and location-local, not a globally strict counter. It is a first edge defense, not a replacement for a future shared/global abuse-control layer. If the binding is absent outside local development, public authentication fails closed with HTTP 503.
+
+Member management is tenant-scoped. Owners can appoint admins; admins cannot appoint or manage other admins. Owner memberships cannot be changed or deactivated through these endpoints. A member role change or deactivation revokes that member's refresh sessions.
+
+**Not yet implemented in the TypeScript Worker:** legacy-business claim, email verification/password reset, orders/order items, Paystack, stock ledger/adjustments, analytics, Redis caching, and global/shared rate limiting. These remain separate milestones; do not wire a frontend to them until they exist and pass integration tests.
+
 ## Base URL and transport
 
 - Use the API origin supplied by the deployment environment; do not hard-code a development tunnel.
