@@ -23,6 +23,7 @@ SLUG = "staging-performance-check-v2"
 SEED_TAG = sha256(SLUG.encode()).hexdigest()[:10]
 CATEGORY_NAME = f"Staging Performance Category {SEED_TAG}"
 CUSTOMER_EMAIL = f"staging-performance-{SEED_TAG}@inventory.example.com"
+RUN_TAG = os.environ.get("GITHUB_RUN_ID", "local")
 PASSWORD = "Perf-" + sha256((JWT_SECRET + ":staging-performance-check").encode()).hexdigest()[:48]
 
 
@@ -124,8 +125,11 @@ def ensure_representative_staging_data(token):
     # Twenty representative products are enough to exercise pagination and
     # analytics without making the benchmark itself exhaust Worker resources.
     if not products:
-        for index in range(1, 21):
-            name = f"Staging Performance {SEED_TAG} Product {index:03d}"
+        for index in range(1, 6):
+            # Product names are globally unique in the legacy schema. A
+            # per-workflow-run suffix prevents collisions with products seeded
+            # by earlier staging tenants while keeping each run's dataset small.
+            name = f"Staging Performance {SEED_TAG} {RUN_TAG} Product {index:03d}"
             if name in product_by_name:
                 continue
             status, product, _ = call(
@@ -183,7 +187,7 @@ def ensure_representative_staging_data(token):
         )
     if not isinstance(orders, list):
         raise SystemExit("Unexpected orders response shape")
-    seed_product_id = products[0]["id"] if products else product_by_name[f"Staging Performance {SEED_TAG} Product 001"]["id"]
+    seed_product_id = products[0]["id"] if products else product_by_name[f"Staging Performance {SEED_TAG} {RUN_TAG} Product 001"]["id"]
     for index in range(len(orders) + 1, 11):
         status, order, _ = call(
             "/orders",
