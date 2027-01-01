@@ -83,16 +83,22 @@ The Backend CI workflow now runs `worker-ts/test/postgres.integration.test.ts`
 after applying all Alembic migrations (including revision `20270101_0006`)
 and granting a restricted `inventory_app_ci` role.
 
-The route integration suite has passed against the CI PostgreSQL 16 service.
-It executes the actual Hono route handlers through the PostgreSQL driver and
-verifies:
+The route integration suite has passed against the CI PostgreSQL 16 service
+(8 integration tests). It executes the actual Hono route handlers through the
+PostgreSQL driver and verifies:
 
 - Product creation and its opening-stock ledger entry.
-- A guessed product ID from another tenant returns 404.
+- Cross-tenant product reads return 404; foreign-tenant category/customer
+  references are rejected on writes.
 - Two concurrent orders competing for the last unit result in one reservation
   and one conflict, with stock never becoming negative.
 - Cancelling an unpaid order restores reserved stock and records a
   cancellation movement.
+- A correctly signed Paystack webhook with the exact NGN amount marks the
+  payment and order paid.
+- A signed webhook with the wrong amount leaves the payment pending and order
+  unpaid.
+- A second successful charge is flagged for refund handling.
 
 This is real route-to-PostgreSQL integration, not a mocked database test.
 It is still a Node.js test process using the same route modules and
