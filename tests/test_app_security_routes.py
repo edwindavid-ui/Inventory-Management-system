@@ -207,7 +207,7 @@ def test_api_requires_auth_and_isolates_business_records(monkeypatch):
         monkeypatch.setattr(maiin, "PAYSTACK_SECRET_KEY", "sk_test_unit_test_secret")
         def simulate_paystack_timeout(*args, **kwargs):
             raise httpx.TimeoutException("simulated network timeout")
-        monkeypatch.setattr(maiin.httpx, "post", simulate_paystack_timeout)
+        monkeypatch.setattr(httpx, "post", simulate_paystack_timeout)
 
         initialized = client.post(
             "/payments/initialize",
@@ -296,7 +296,7 @@ def test_api_requires_auth_and_isolates_business_records(monkeypatch):
                     },
                 },
             )
-        monkeypatch.setattr(maiin.httpx, "get", simulate_paystack_verify)
+        monkeypatch.setattr(httpx, "get", simulate_paystack_verify)
         # Ignore rollbacks from earlier requests; only the verification
         # request is relevant to this assertion.
         rollback_state["called"] = False
