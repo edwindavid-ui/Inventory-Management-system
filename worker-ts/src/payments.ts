@@ -1,0 +1,60 @@
+import { z } from "zod";
+import type { Context } from "hono";
+import type { AppVariables, Env } from "./env";
+import { database } from "./db";
+type Ctx = Context<{ Bindings: Env; Variables: AppVariables }>;
+const input = z.object({ order_id: z.number().int().positive() });
+const base = "https://api.paystack.co";
+const str = (v: string) => v;
+async function scoped<T>(c: Ctx, q: (sql: ReturnType<typeof database>, tenantId: number) => any): Promise<T[]> {
+ const id = c.get("identity"); const sql = database(c.env);
+ const r = await sql.transaction([sql`SELECT set_config(${str("app.current_tenant_id")}, ${String(id.tenantId)}, true)`, q(sql, id.tenantId)]);
+ return (r[1] ?? []) as T[];
+}
+const kobo = (v: unknown) => { const n = Number(v); if (!Number.isFinite(n) || n <= 0) return null; const x = Math.round((n + Number.EPSILON) * 100); return Number.isSafeInteger(x) ? x : null; };
+export async function initializePayment(c: Ctx) {
+ if (!c.env.PAYSTACK_SECRET_KEY) return c.json({ detail: "Paystack is not configured" }, 503);
+ const parsed = input.safeParse(await c.req.json().catch(() => null)); if (!parsed.success) return c.json({ detail: "A valid order_id is required" }, 422);
+ const id = c.get("identity"); const sql = database(c.env); const reference = "PAY-" + crypto.randomUUID().replaceAll("-", "");
+ try {
+  const r = await sql.transaction([
+   sql`SELECT set_config(${str("app.current_tenant_id")}, ${String(id.tenantId)}, true)`,
+   sql`WITH locked AS MATERIALIZED (SELECT o.id,o.customer_email FROM orders o WHERE o.tenant_id=${id.tenantId} AND o.id=${parsed.data.order_id} AND o.status=${"pending"} AND o.payment_status=${"unpaid"} AND NOT EXISTS (SELECT 1 FROM payment_transactions p WHERE p.tenant_id=o.tenant_id AND p.order_id=o.id AND p.status=${"pending"}) FOR UPDATE), total AS (SELECT l.id,l.customer_email,ROUND(SUM(i.unit_price::numeric*i.quantity),2) amount FROM locked l JOIN order_items i ON i.tenant_id=${id.tenantId} AND i.order_id=l.id GROUP BY l.id,l.customer_email HAVING SUM(i.unit_price::numeric*i.quantity)>0), ins AS (INSERT INTO payment_transactions(tenant_id,order_id,reference,amount,provider,status) SELECT ${id.tenantId},id,${reference},amount,${"paystack"},${"pending"} FROM total RETURNING id,order_id,amount) SELECT ins.id,ins.amount,total.customer_email FROM ins JOIN total ON total.id=ins.order_id`
+  ]);
+  const p = (r[1] ?? [])[0] as { id: number; amount: string; customer_email: string } | undefined;
+  if (!p) return c.json({ detail: "Order is unavailable, paid, has a pending payment, or has no items" }, 409);
+  const amount = kobo(p.amount); if (amount === null) return c.json({ detail: "Invalid order total" }, 409);
+  let response: Response; try { response = await fetch(base + "/transaction/initialize", { method: "POST", headers: { Authorization: "Bearer " + c.env.PAYSTACK_SECRET_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: p.customer_email, amount, reference, currency: "NGN" }), signal: AbortSignal.timeout(12000) }); } catch { return c.json({ detail: "Paystack timed out; payment remains pending for reconciliation", reference }, 504); }
+  if (!response.ok) { if (response.status >= 400 && response.status < 500) await scoped(c, (q, t) => q`UPDATE payment_transactions SET status=${"failed"} WHERE tenant_id=${t} AND id=${p.id} AND status=${"pending"}`); return c.json({ detail: "Paystack initialization failed", reference }, 502); }
+  const payload = await response.json().catch(() => null) as { status?: boolean; data?: { reference?: string; authorization_url?: string; access_code?: string } } | null;
+  if (!payload?.status || payload.data?.reference !== reference || !payload.data.authorization_url || !payload.data.access_code) return c.json({ detail: "Incomplete Paystack response; payment remains pending", reference }, 502);
+  return c.json({ authorization_url: payload.data.authorization_url, access_code: payload.data.access_code, reference, amount: p.amount, currency: "NGN" }, 201);
+ } catch (e) { console.error("Payment initialization failed", e instanceof Error ? e.name : "unknown"); return c.json({ detail: "Unable to initialize payment" }, 503); }
+}
+export async function verifyPayment(c: Ctx) {
+ if (!c.env.PAYSTACK_SECRET_KEY) return c.json({ detail: "Paystack is not configured" }, 503);
+ const reference = c.req.param("reference"); if (!/^[A-Za-z0-9_-]{5,100}$/.test(reference)) return c.json({ detail: "Invalid reference" }, 422);
+ const own = await scoped<any>(c, (q,t) => q`SELECT id,status FROM payment_transactions WHERE tenant_id=${t} AND reference=${reference} AND provider=${"paystack"} LIMIT 1`);
+ if (!own[0]) return c.json({ detail: "Payment not found" }, 404); if (own[0].status === "success") return c.json({ reference, status: "success" });
+ let response: Response; try { response = await fetch(base + "/transaction/verify/" + encodeURIComponent(reference), { headers: { Authorization: "Bearer " + c.env.PAYSTACK_SECRET_KEY }, signal: AbortSignal.timeout(10000) }); } catch { return c.json({ detail: "Unable to contact Paystack" }, 502); }
+ if (!response.ok) return c.json({ detail: "Paystack verification failed" }, 502);
+ const result = await response.json().catch(() => null) as { status?: boolean; data?: { reference?: string; status?: string } } | null;
+ if (!result?.status || result.data?.reference !== reference) return c.json({ detail: "Invalid Paystack verification response" }, 502);
+ return c.json({ reference, status: result.data.status === "success" ? "provider_verified_reconciliation_required" : result.data.status ?? "pending" });
+}
+export async function paystackWebhook(c: Context<{ Bindings: Env }>) {
+ const secret = c.env.PAYSTACK_WEBHOOK_SECRET ?? c.env.PAYSTACK_SECRET_KEY; if (!secret) return c.json({ detail: "Webhook is not configured" }, 503);
+ const body = await c.req.text(); const signature = c.req.header("x-paystack-signature") ?? "";
+ if (!/^[a-f0-9]{128}$/i.test(signature)) return c.json({ detail: "Invalid webhook signature" }, 401);
+ const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
+ const expected = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))); const supplied = new Uint8Array(signature.match(/.{2}/g)!.map(x => parseInt(x, 16))); let diff = 0; for (let i=0;i<64;i++) diff |= expected[i] ^ supplied[i];
+ if (diff !== 0) return c.json({ detail: "Invalid webhook signature" }, 401);
+ let event: unknown; try { event = JSON.parse(body); } catch { return c.json({ detail: "Invalid JSON" }, 400); }
+ const parsed = z.object({ event: z.string(), data: z.object({ reference: z.string().min(5).max(100) }) }).safeParse(event);
+ if (!parsed.success || !["charge.success","charge.failed"].includes(parsed.data.event)) return c.json({ message: "Event ignored" });
+ const sql = database(c.env); const foundRows = await sql`SELECT payment_id,tenant_id FROM public.lookup_payment_webhook_reference(${parsed.data.data.reference})`; const found = (foundRows[0] ?? null) as { payment_id: number; tenant_id: number } | null;
+ if (!found) return c.json({ message: "Unknown reference" });
+ await sql.transaction([sql`SELECT set_config(${str("app.current_tenant_id")}, ${String(found.tenant_id)}, true)`, sql`UPDATE payment_transactions SET status=${parsed.data.event === "charge.success" ? "success" : "failed"} WHERE tenant_id=${found.tenant_id} AND id=${found.payment_id} AND status=${"pending"}`]);
+ if (parsed.data.event === "charge.success") return c.json({ detail: "Payment event recorded; amount/currency reconciliation must complete before order is marked paid" }, 202);
+ return c.json({ message: "Failed payment recorded" });
+}
