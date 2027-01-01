@@ -1,7 +1,6 @@
 """Cloudflare Python Worker entrypoint for the existing FastAPI application."""
 import asyncio
 import os
-import time
 
 from workers import asgi, env
 
@@ -66,40 +65,4 @@ class HyperdriveASGIMiddleware:
         await self.application(scope, receive, send)
 
 
-class ServerTimingASGIMiddleware:
-    """Expose time spent inside the Worker, separate from client/network time."""
-
-    def __init__(self, application):
-        self.application = application
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] != "http":
-            await self.application(scope, receive, send)
-            return
-
-        started = time.perf_counter()
-
-        async def send_with_timing(message):
-            if message["type"] == "http.response.start":
-                elapsed_ms = (time.perf_counter() - started) * 1000
-                headers = list(message.get("headers", []))
-                headers = [
-                    (name, value)
-                    for name, value in headers
-                    if name.lower() != b"server-timing"
-                ]
-                headers.append((
-                    b"server-timing",
-                    f"worker;dur={elapsed_ms:.2f}".encode("ascii"),
-                ))
-                message = {**message, "headers": headers}
-            await send(message)
-
-        await self.application(scope, receive, send_with_timing)
-
-
-# Timing wraps the database middleware so its duration includes Hyperdrive
-# setup and time waiting for the per-isolate synchronous DB-operation lock.
-Default = asgi.entrypoint(
-    ServerTimingASGIMiddleware(HyperdriveASGIMiddleware(app))
-)
+Default = asgi.entrypoint(HyperdriveASGIMiddleware(app))
