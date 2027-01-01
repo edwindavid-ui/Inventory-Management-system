@@ -6,7 +6,7 @@ import { loadActiveIdentity } from "./security";
 import { authRoutes, logoutSession } from "./auth";
 import { memberRoutes } from "./members";
 import { z } from "zod";
-import { listProducts, createProduct, listCategories, createCategory, listCustomers, createCustomer, adjustStock, listStockMovements } from "./inventory";
+import { listProducts, createProduct, getProduct, updateProduct, listCategories, createCategory, listCustomers, createCustomer, getCustomer, updateCustomer, listSuppliers, createSupplier, getSupplier, updateSupplier, adjustStock, listStockMovements } from "./inventory";
 import { listOrders, createOrder, getOrder, addOrderItem, updateOrderItem, updateOrderStatus } from "./orders";
 import { initializePayment, verifyPayment, paystackWebhook } from "./payments";
 
