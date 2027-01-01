@@ -1,24 +1,103 @@
-import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
+import { Client } from "pg";
 import type { Env } from "./env";
 
-export function database(env: Env): NeonQueryFunction<false, false> {
-  if (!env.HYPERDRIVE?.connectionString) {
+type Rows = Record<string, unknown>[];
+export interface SqlQuery extends PromiseLike<Rows> {
+  readonly text: string;
+  readonly values: unknown[];
+}
+export interface SqlTag {
+  (strings: TemplateStringsArray, ...values: unknown[]): SqlQuery;
+  transaction(statements: SqlQuery[]): Promise<Rows[]>;
+}
+
+function createQuery(
+  text: string,
+  values: unknown[],
+  execute: () => Promise<Rows>,
+): SqlQuery {
+  return {
+    text,
+    values,
+    then<TResult1 = Rows, TResult2 = never>(
+      onfulfilled?: ((value: Rows) => TResult1 | PromiseLike<TResult1>) | null,
+      onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+    ): PromiseLike<TResult1 | TResult2> {
+      return execute().then(onfulfilled, onrejected);
+    },
+  };
+}
+
+export function database(env: Env): SqlTag {
+  const connectionString = env.HYPERDRIVE?.connectionString;
+  if (!connectionString) {
     throw new Error("Staging database binding is unavailable");
   }
-  return neon(env.HYPERDRIVE.connectionString, {
-    fetchOptions: { cache: "no-store" },
-  });
+
+  const run = async (statement: SqlQuery): Promise<Rows> => {
+    const client = new Client({ connectionString });
+    let connected = false;
+    try {
+      await client.connect();
+      connected = true;
+      const result = await client.query(statement.text, statement.values as never[]);
+      return result.rows as Rows;
+    } finally {
+      if (connected) await client.end();
+    }
+  };
+
+  const sql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+    let text = "";
+    for (let i = 0; i < strings.length; i++) {
+      text += strings[i];
+      if (i < values.length) text += `$${i + 1}`;
+    }
+    const statement = { text, values } as SqlQuery;
+    return createQuery(text, values, () => run(statement));
+  }) as SqlTag;
+
+  sql.transaction = async (statements: SqlQuery[]): Promise<Rows[]> => {
+    const client = new Client({ connectionString });
+    let connected = false;
+    try {
+      await client.connect();
+      connected = true;
+      await client.query("BEGIN");
+      const results: Rows[] = [];
+      for (const statement of statements) {
+        const result = await client.query(statement.text, statement.values as never[]);
+        results.push(result.rows as Rows);
+      }
+      await client.query("COMMIT");
+      return results;
+    } catch (error) {
+      if (connected) {
+        try {
+          await client.query("ROLLBACK");
+        } catch {
+          // Preserve the original query/transaction error.
+        }
+      }
+      throw error;
+    } finally {
+      if (connected) await client.end();
+    }
+  };
+
+  return sql;
 }
 
 /**
- * Execute a tenant-owned query inside one PostgreSQL transaction with the
- * RLS tenant context set transaction-locally. Callers must never interpolate
- * user-controlled SQL; use Neon tagged-template parameters.
+ * Run a tenant-owned query inside one PostgreSQL transaction with the RLS
+ * tenant context set transaction-locally. All statements in the transaction
+ * share one PostgreSQL client, and the context is cleared automatically at
+ * commit/rollback.
  */
 export async function tenantQuery<T>(
-  sql: NeonQueryFunction<false, false>,
+  sql: SqlTag,
   tenantId: number,
-  statement: ReturnType<NeonQueryFunction<false, false>>,
+  statement: SqlQuery,
 ): Promise<T[]> {
   const results = await sql.transaction([
     sql`SELECT set_config('app.current_tenant_id', ${String(tenantId)}, true)`,
