@@ -70,6 +70,98 @@ def authenticate():
     return body["access_token"]
 
 
+def ensure_representative_staging_data(token):
+    """Seed a bounded, deterministic dataset so route timings are meaningful."""
+    status, categories, _ = call("/categories?skip=0&limit=100", token=token)
+    if status != 200:
+        raise SystemExit(f"Could not inspect staging categories: HTTP {status}: {categories}")
+    category = next(
+        (row for row in categories if row.get("name") == "Staging Performance Category"),
+        None,
+    )
+    if category is None:
+        status, category, _ = call(
+            "/categories",
+            method="POST",
+            payload={"name": "Staging Performance Category"},
+            token=token,
+        )
+        if status not in (200, 201):
+            raise SystemExit(f"Could not create staging benchmark category: HTTP {status}: {category}")
+    category_id = category["id"]
+
+    status, products, _ = call("/products?skip=0&limit=100", token=token)
+    if status != 200:
+        raise SystemExit(f"Could not inspect staging products: HTTP {status}: {products}")
+    product_by_name = {row.get("name"): row for row in products}
+    for index in range(1, 51):
+        name = f"Staging Performance Product {index:03d}"
+        if name in product_by_name:
+            continue
+        status, product, _ = call(
+            "/products",
+            method="POST",
+            payload={
+                "name": name,
+                "quantity": 1000,
+                "price": 1999.0 + index,
+                "category_id": category_id,
+            },
+            token=token,
+        )
+        if status != 201:
+            raise SystemExit(f"Could not seed staging product {index}: HTTP {status}: {product}")
+        product_by_name[name] = product
+
+    status, customers, _ = call("/customers?skip=0&limit=100", token=token)
+    if status != 200:
+        raise SystemExit(f"Could not inspect staging customers: HTTP {status}: {customers}")
+    customer = next(
+        (row for row in customers if row.get("email") == "staging-performance@inventory.example.com"),
+        None,
+    )
+    if customer is None:
+        status, customer, _ = call(
+            "/customers",
+            method="POST",
+            payload={
+                "full_name": "Staging Performance Customer",
+                "email": "staging-performance@inventory.example.com",
+            },
+            token=token,
+        )
+        if status != 201:
+            raise SystemExit(f"Could not create staging benchmark customer: HTTP {status}: {customer}")
+
+    status, orders, _ = call("/orders?skip=0&limit=100", token=token)
+    if status != 200:
+        raise SystemExit(f"Could not inspect staging orders: HTTP {status}: {orders}")
+    seed_product_id = product_by_name["Staging Performance Product 001"]["id"]
+    for index in range(len(orders) + 1, 11):
+        status, order, _ = call(
+            "/orders",
+            method="POST",
+            payload={"customer_id": customer["id"]},
+            token=token,
+        )
+        if status != 201:
+            raise SystemExit(f"Could not seed staging order {index}: HTTP {status}: {order}")
+        status, item, _ = call(
+            f"/orders/{order['id']}/items",
+            method="POST",
+            payload={"product_id": seed_product_id, "quantity": 1},
+            token=token,
+        )
+        if status != 201:
+            raise SystemExit(f"Could not seed staging order item {index}: HTTP {status}: {item}")
+
+    print(
+        "Staging dataset ready: "
+        f"{len(product_by_name)} products, {max(len(orders), 10)} orders, "
+        "one customer; no production data touched."
+    )
+
+
 def percentile(values, fraction):
     ordered = sorted(values)
     return ordered[max(0, math.ceil(len(ordered) * fraction) - 1)]
@@ -77,6 +169,7 @@ def percentile(values, fraction):
 
 def main():
     token = authenticate()
+    ensure_representative_staging_data(token)
     routes = (
         "/products?skip=0&limit=50",
         "/orders?skip=0&limit=10",
