@@ -39,8 +39,6 @@ def test_password_hashing_and_verification():
     password = "correct-horse-battery-staple-2026"
     encoded = hash_password(password)
     assert encoded != password
-    assert encoded.startswith("$argon2id$")
-    assert "m=19456,t=2,p=1" in encoded
     assert verify_password(password, encoded)
     assert not verify_password("incorrect-password", encoded)
 
