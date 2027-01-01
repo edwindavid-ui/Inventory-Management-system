@@ -1,0 +1,38 @@
+name: TypeScript Worker CI
+
+on:
+  push:
+    branches:
+      - rebuild/cloudflare-typescript-api
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-ts-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker-ts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: worker-ts/package-lock.json
+      - name: Install dependencies
+        run: npm install
+      - name: TypeScript typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Build Cloudflare Worker (dry run)
+        run: npx wrangler deploy --dry-run --outdir dist --config wrangler.jsonc
