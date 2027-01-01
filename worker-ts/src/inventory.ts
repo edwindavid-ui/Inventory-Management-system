@@ -45,7 +45,7 @@ export async function listProducts(c: Ctx) {
   const skip = Math.max(0, Number(c.req.query("skip") ?? 0));
   const limit = Math.min(100, Math.max(1, Number(c.req.query("limit") ?? 50)));
   if (!Number.isInteger(skip) || !Number.isInteger(limit)) return validationError(c, "Invalid pagination");
-  const rows = await scoped(c, (sql, tenantId) => sql`
+  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
     SELECT id, name, quantity, price, category_id, supplier_id
     FROM products WHERE tenant_id = ${tenantId}
     ORDER BY id DESC LIMIT ${limit} OFFSET ${skip}
@@ -60,7 +60,7 @@ export async function createProduct(c: Ctx) {
   const identity = c.get("identity");
   const p = parsed.data;
   try {
-    const rows = await scoped(c, (sql, tenantId) => sql`
+    const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
       INSERT INTO products (tenant_id, name, quantity, price, category_id, supplier_id)
       SELECT ${tenantId}, ${p.name}, ${p.quantity}, ${p.price}, ${p.category_id}, ${p.supplier_id ?? null}
       WHERE EXISTS (SELECT 1 FROM categories WHERE tenant_id = ${tenantId} AND id = ${p.category_id})
@@ -78,7 +78,7 @@ export async function createProduct(c: Ctx) {
 }
 
 export async function listCategories(c: Ctx) {
-  const rows = await scoped(c, (sql, tenantId) => sql`
+  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
     SELECT id, name FROM categories WHERE tenant_id = ${tenantId} ORDER BY name ASC
   `);
   return c.json(rows);
@@ -87,7 +87,7 @@ export async function createCategory(c: Ctx) {
   if (!canWrite(c)) return forbidden(c);
   const parsed = categoryInput.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return validationError(c, parsed.error.message);
-  const rows = await scoped(c, (sql, tenantId) => sql`
+  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
     INSERT INTO categories (tenant_id, name) VALUES (${tenantId}, ${parsed.data.name})
     ON CONFLICT (tenant_id, name) DO NOTHING RETURNING id, name
   `);
@@ -99,7 +99,7 @@ export async function listCustomers(c: Ctx) {
   const skip = Math.max(0, Number(c.req.query("skip") ?? 0));
   const limit = Math.min(100, Math.max(1, Number(c.req.query("limit") ?? 50)));
   if (!Number.isInteger(skip) || !Number.isInteger(limit)) return validationError(c, "Invalid pagination");
-  const rows = await scoped(c, (sql, tenantId) => sql`
+  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
     SELECT id, full_name, email, phone, address FROM customers
     WHERE tenant_id = ${tenantId} ORDER BY id DESC LIMIT ${limit} OFFSET ${skip}
   `);
@@ -110,7 +110,7 @@ export async function createCustomer(c: Ctx) {
   const parsed = customerInput.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return validationError(c, parsed.error.message);
   const p = parsed.data;
-  const rows = await scoped(c, (sql, tenantId) => sql`
+  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
     INSERT INTO customers (tenant_id, full_name, email, phone, address)
     VALUES (${tenantId}, ${p.full_name}, ${p.email}, ${p.phone ?? null}, ${p.address ?? null})
     ON CONFLICT (tenant_id, email) DO NOTHING
