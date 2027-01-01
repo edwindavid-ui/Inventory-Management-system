@@ -29,7 +29,13 @@ export async function initializePayment(c: Ctx) {
   const payload = await response.json().catch(() => null) as { status?: boolean; data?: { reference?: string; authorization_url?: string; access_code?: string } } | null;
   if (!payload?.status || payload.data?.reference !== reference || !payload.data.authorization_url || !payload.data.access_code) return c.json({ detail: "Incomplete Paystack response; payment remains pending", reference }, 502);
   return c.json({ authorization_url: payload.data.authorization_url, access_code: payload.data.access_code, reference, amount: p.amount, currency: "NGN" }, 201);
- } catch (e) { console.error("Payment initialization failed", e instanceof Error ? e.name : "unknown"); return c.json({ detail: "Unable to initialize payment" }, 503); }
+ } catch (e) {
+  const code = typeof e === "object" && e !== null && "code" in e
+   ? String((e as { code?: unknown }).code) : "";
+  if (code === "23505") return c.json({ detail: "A payment attempt is already pending for this order" }, 409);
+  console.error("Payment initialization failed", e instanceof Error ? e.name : "unknown");
+  return c.json({ detail: "Unable to initialize payment" }, 503);
+ }
 }
 export async function verifyPayment(c: Ctx) {
  const paystackSecret = c.env.PAYSTACK_SECRET_KEY; if (!paystackSecret) return c.json({ detail: "Paystack is not configured" }, 503);
