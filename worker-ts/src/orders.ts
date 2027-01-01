@@ -115,7 +115,7 @@ export async function addOrderItem(c: Ctx) {
   try {
     const rows = await tenantRows<any[]>(c, (sql, tenantId) => sql`
       WITH locked_order AS MATERIALIZED (
-        SELECT o.id, o.tenant_id, o.status
+        SELECT o.id, o.tenant_id, o.status, o.payment_status
         FROM orders o
         WHERE o.tenant_id = ${tenantId} AND o.id = ${orderId}
         FOR UPDATE
@@ -124,6 +124,7 @@ export async function addOrderItem(c: Ctx) {
         SELECT lo.id, lo.tenant_id
         FROM locked_order lo
         WHERE lo.status = 'pending'
+          AND lo.payment_status = 'unpaid'
           AND NOT EXISTS (
             SELECT 1 FROM payment_transactions pt
             WHERE pt.tenant_id = lo.tenant_id
@@ -196,7 +197,7 @@ export async function updateOrderItem(c: Ctx) {
   try {
     const rows = await tenantRows<any[]>(c, (sql, tenantId) => sql`
       WITH locked_order AS MATERIALIZED (
-        SELECT o.id, o.tenant_id, o.status
+        SELECT o.id, o.tenant_id, o.status, o.payment_status
         FROM orders o
         WHERE o.tenant_id = ${tenantId} AND o.id = ${orderId}
         FOR UPDATE
@@ -205,6 +206,7 @@ export async function updateOrderItem(c: Ctx) {
         SELECT lo.id, lo.tenant_id
         FROM locked_order lo
         WHERE lo.status = 'pending'
+          AND lo.payment_status = 'unpaid'
           AND NOT EXISTS (
             SELECT 1 FROM payment_transactions pt
             WHERE pt.tenant_id = lo.tenant_id AND pt.order_id = lo.id AND pt.status = 'pending'
