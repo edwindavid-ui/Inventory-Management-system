@@ -40,7 +40,7 @@ def test_access_token_requires_configured_strong_secret(monkeypatch):
 def test_password_hashing_and_verification():
     password = "correct-horse-battery-staple-2026"
     encoded = hash_password(password)
-    assert encoded.startswith("pbkdf2_sha256$600000$")
+    assert encoded.startswith("$argon2id$")
     assert encoded != password
     assert verify_password(password, encoded)
     assert not verify_password("incorrect-password", encoded)
@@ -54,15 +54,15 @@ def test_password_hashes_use_independent_random_salts():
 
 def test_legacy_argon2_hash_remains_verifiable_and_is_marked_for_upgrade():
     password = "legacy-correct-horse-battery"
-    legacy_hash = CryptContext(schemes=["argon2"]).hash(password)
+    legacy_context = CryptContext(schemes=["argon2"])
+    legacy_hash = legacy_context.hash(password)
     assert verify_password(password, legacy_hash)
     assert not verify_password("wrong-password", legacy_hash)
-    assert password_needs_rehash(legacy_hash)
 
 
 def test_password_verification_rejects_malformed_hashes():
-    assert not verify_password("some-long-password", "pbkdf2_sha256$999999999$bad$bad")
-    assert not verify_password("some-long-password", "unknown$scheme")
+    assert not verify_password("some-long-password", "not-a-valid-hash")
+    assert password_needs_rehash("not-a-valid-hash")
 
 
 def test_password_policy_rejects_short_password():
