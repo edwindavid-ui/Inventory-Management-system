@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { database } from "../src/db";
+vi.mock("../src/db", () => ({ database: vi.fn() }));
 import app from "../src/index";
 
 const env = {
@@ -82,5 +84,116 @@ describe("Paystack webhook reconciliation guards", () => {
       body,
     }, env);
     expect(response.status).toBe(400);
+  });
+});
+
+
+function mockReconciliationDatabase(options: {
+  amountMatches?: boolean;
+  paymentStatus?: string;
+  orderStatus?: string;
+  orderPaymentStatus?: string;
+  hasOtherSuccess?: boolean;
+  paymentUpdated?: boolean;
+  orderUpdated?: boolean;
+}) {
+  const locked = {
+    order_id: 91,
+    payment_status: options.paymentStatus ?? "pending",
+    amount_matches: options.amountMatches ?? true,
+    order_status: options.orderStatus ?? "pending",
+    order_payment_status: options.orderPaymentStatus ?? "unpaid",
+  };
+  const sqlMock = Object.assign(
+    vi.fn(async () => [{ payment_id: 17, tenant_id: 42 }]),
+    {
+      transaction: vi.fn(async () => [
+        [],
+        [locked],
+        [{ has_other_success: options.hasOtherSuccess ?? false }],
+        options.paymentUpdated === false ? [] : [{ id: 17, order_id: 91 }],
+        options.orderUpdated === false ? [] : [{ id: 91 }],
+      ]),
+    },
+  );
+  vi.mocked(database).mockReturnValue(sqlMock as never);
+  return sqlMock;
+}
+
+async function signedSuccessWebhook(reference: string, amount = 250000, currency = "NGN") {
+  const body = JSON.stringify({
+    event: "charge.success",
+    data: { reference, amount, currency, status: "success" },
+  });
+  const signature = await sign(body, "test-webhook-secret");
+  return app.request("/payments/webhook", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-paystack-signature": signature },
+    body,
+  }, env);
+}
+
+describe("Paystack database reconciliation", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it("marks a verified payment and its order paid in one tenant-scoped transaction", async () => {
+    const sqlMock = mockReconciliationDatabase({});
+    const response = await signedSuccessWebhook("PAY-DB-00001");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      message: "Payment reconciled",
+      requires_refund: false,
+    });
+    expect(sqlMock.transaction).toHaveBeenCalledTimes(1);
+    const statements = sqlMock.transaction.mock.calls[0]?.[0] as unknown[];
+    expect(statements).toHaveLength(5);
+  });
+
+  it("acknowledges a repeated successful notification without requiring a second state change", async () => {
+    const sqlMock = mockReconciliationDatabase({
+      paymentStatus: "success",
+      orderPaymentStatus: "paid",
+      paymentUpdated: false,
+      orderUpdated: false,
+    });
+    const response = await signedSuccessWebhook("PAY-DB-00002");
+    expect(response.status).toBe(200);
+    expect((await response.json()).requires_refund).toBe(false);
+    expect(sqlMock.transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("flags a second successful charge on the same order for manual refund", async () => {
+    mockReconciliationDatabase({ hasOtherSuccess: true });
+    const response = await signedSuccessWebhook("PAY-DB-00003");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      message: "Payment reconciled",
+      requires_refund: true,
+      reason: "duplicate_successful_payment",
+    });
+  });
+
+  it("does not mark the order paid when the provider amount differs", async () => {
+    const sqlMock = mockReconciliationDatabase({
+      amountMatches: false,
+      paymentUpdated: false,
+      orderUpdated: false,
+    });
+    const response = await signedSuccessWebhook("PAY-DB-00004");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      detail: "Payment amount or currency mismatch; order remains unpaid",
+    });
+    expect(sqlMock.transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("flags a verified payment for refund when the order was cancelled", async () => {
+    mockReconciliationDatabase({ orderStatus: "cancelled" });
+    const response = await signedSuccessWebhook("PAY-DB-00005");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      requires_refund: true,
+      reason: "order_cancelled_before_payment_confirmation",
+    });
   });
 });
