@@ -58,6 +58,8 @@ describe("Paystack webhook secret rotation", () => {
   it("accepts a signature made with the configured previous webhook secret", async () => {
     const body = JSON.stringify({ event: "charge.failed", data: { reference: "PAY-ROTATE-001" } });
     const signature = await sign(body, "previous-webhook-secret");
+    const sqlMock = Object.assign(vi.fn(async () => []), { transaction: vi.fn(async () => []) });
+    vi.mocked(database).mockReturnValue(sqlMock as never);
     const rotatedEnv = {
       APP_ENV: "test",
       HYPERDRIVE: { connectionString: "postgresql://invalid:invalid@localhost/test" },
