@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SignJWT } from "jose";
 import { verifyAccessToken, verifyPassword } from "../src/security";
+import { hashPassword } from "../src/auth";
 import type { Env } from "../src/env";
 
 const secret = "test-only-secret-with-at-least-32-bytes";
@@ -74,5 +75,15 @@ describe("Python Argon2id password-hash compatibility", () => {
   it("rejects an incorrect password and unsupported hash schemes", async () => {
     await expect(verifyPassword("incorrect-password", pythonHash)).resolves.toBe(false);
     await expect(verifyPassword(password, "$2b$unsupported-bcrypt-hash")).resolves.toBe(false);
+  });
+});
+
+
+describe("new password hash generation", () => {
+  it("creates a Python-compatible Argon2id PHC hash", async () => {
+    const encoded = await hashPassword("a-long-enough-test-password");
+    expect(encoded).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
+    await expect(verifyPassword("a-long-enough-test-password", encoded)).resolves.toBe(true);
+    await expect(verifyPassword("not-the-password", encoded)).resolves.toBe(false);
   });
 });
