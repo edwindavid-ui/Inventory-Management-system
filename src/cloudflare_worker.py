@@ -44,21 +44,24 @@ class HyperdriveASGIMiddleware:
         if scope["type"] == "http" and scope.get("path") not in {"/", "/health"}:
             worker_env = scope.get("env")
             binding = getattr(worker_env, "HYPERDRIVE", None) if worker_env is not None else None
-            try:
-                configure_hyperdrive(binding)
-            except Exception:
-                from starlette.responses import PlainTextResponse
 
-                response = PlainTextResponse(
-                    "Database binding is not configured",
-                    status_code=503,
-                )
-                await response(scope, receive, send)
-                return
-
+            # Lock initialization as well as database use. Without this, two
+            # simultaneous first requests in a cold isolate could both observe
+            # an unconfigured engine and race while binding SessionLocal.
             # Python Workers use async socket bridging for synchronous DB drivers.
-            # Serialize synchronous SQLAlchemy requests within this isolate.
             async with _database_operation_lock:
+                try:
+                    configure_hyperdrive(binding)
+                except Exception:
+                    from starlette.responses import PlainTextResponse
+
+                    response = PlainTextResponse(
+                        "Database binding is not configured",
+                        status_code=503,
+                    )
+                    await response(scope, receive, send)
+                    return
+
                 await self.application(scope, receive, send)
             return
 
