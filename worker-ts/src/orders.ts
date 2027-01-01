@@ -179,3 +179,153 @@ export async function addOrderItem(c: Ctx) {
     return c.json({ detail: "Unable to reserve stock for this order item" }, 503);
   }
 }
+
+const updateItemSchema = z.object({ quantity: z.number().int().min(1).max(1000) });
+
+export async function updateOrderItem(c: Ctx) {
+  const orderId = Number(c.req.param("orderId"));
+  const itemId = Number(c.req.param("itemId"));
+  if (!Number.isSafeInteger(orderId) || orderId <= 0 || !Number.isSafeInteger(itemId) || itemId <= 0) {
+    return c.json({ detail: "Invalid order or item identifier" }, 422);
+  }
+  const parsed = updateItemSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ detail: "Quantity must be an integer between 1 and 1000" }, 422);
+  try {
+    const rows = await tenantRows<any[]>(c, (sql, tenantId) => sql`
+      WITH locked_order AS MATERIALIZED (
+        SELECT o.id, o.tenant_id, o.status
+        FROM orders o
+        WHERE o.tenant_id = ${tenantId} AND o.id = ${orderId}
+        FOR UPDATE
+      ),
+      eligible_order AS MATERIALIZED (
+        SELECT lo.id, lo.tenant_id
+        FROM locked_order lo
+        WHERE lo.status = 'pending'
+          AND NOT EXISTS (
+            SELECT 1 FROM payment_transactions pt
+            WHERE pt.tenant_id = lo.tenant_id AND pt.order_id = lo.id AND pt.status = 'pending'
+          )
+      ),
+      locked_item AS MATERIALIZED (
+        SELECT oi.id, oi.tenant_id, oi.order_id, oi.product_id, oi.quantity
+        FROM order_items oi
+        JOIN eligible_order eo ON eo.tenant_id = oi.tenant_id AND eo.id = oi.order_id
+        WHERE oi.id = ${itemId}
+        FOR UPDATE
+      ),
+      locked_product AS MATERIALIZED (
+        SELECT p.id, p.tenant_id, p.name, p.quantity
+        FROM products p
+        JOIN locked_item li ON li.tenant_id = p.tenant_id AND li.product_id = p.id
+        FOR UPDATE
+      ),
+      changed_product AS (
+        UPDATE products p
+        SET quantity = CASE
+          WHEN ${parsed.data.quantity} > li.quantity
+            THEN p.quantity - (${parsed.data.quantity} - li.quantity)
+          ELSE p.quantity + (li.quantity - ${parsed.data.quantity})
+        END
+        FROM locked_item li
+        JOIN locked_product lp ON lp.tenant_id = li.tenant_id AND lp.id = li.product_id
+        WHERE p.tenant_id = li.tenant_id AND p.id = li.product_id
+          AND (${parsed.data.quantity} <= li.quantity
+            OR lp.quantity >= ${parsed.data.quantity} - li.quantity)
+        RETURNING p.id, p.tenant_id, lp.name, li.quantity AS old_quantity
+      ),
+      changed_item AS (
+        UPDATE order_items oi
+        SET quantity = ${parsed.data.quantity}
+        FROM changed_product cp
+        WHERE oi.tenant_id = cp.tenant_id AND oi.order_id = ${orderId}
+          AND oi.id = ${itemId} AND oi.product_id = cp.id
+        RETURNING oi.id, oi.order_id, oi.product_id, oi.quantity, oi.unit_price,
+                  oi.tenant_id
+      ),
+      recorded_movement AS (
+        INSERT INTO stock_movements (
+          tenant_id, product_id, product_name, movement_type,
+          quantity_change, reference_type, reference_id, note
+        )
+        SELECT ci.tenant_id, ci.product_id, cp.name, 'order_item_adjustment',
+               cp.old_quantity - ci.quantity, 'order', ci.order_id,
+               'Stock adjusted after changing an order item quantity'
+        FROM changed_item ci
+        JOIN changed_product cp ON cp.id = ci.product_id AND cp.tenant_id = ci.tenant_id
+        WHERE cp.old_quantity <> ci.quantity
+        RETURNING id
+      )
+      SELECT id, order_id, product_id, quantity, unit_price FROM changed_item
+    `);
+    if (!rows[0]) return c.json({ detail: "Order or item is unavailable, payment is pending, or stock is insufficient" }, 409);
+    return c.json(rows[0]);
+  } catch (error) {
+    console.error("Order item update failed", error instanceof Error ? error.name : "unknown");
+    return c.json({ detail: "Unable to update order item" }, 503);
+  }
+}
+
+export async function updateOrderStatus(c: Ctx) {
+  const orderId = Number(c.req.param("orderId"));
+  if (!Number.isSafeInteger(orderId) || orderId <= 0) return c.json({ detail: "Invalid order identifier" }, 422);
+  const parsed = z.object({ status: statusSchema }).safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ detail: "Invalid order status" }, 422);
+  const target = parsed.data.status;
+  const rows = await tenantRows<any[]>(c, (sql, tenantId) => sql`
+    WITH locked_order AS MATERIALIZED (
+      SELECT o.id, o.tenant_id, o.status, o.payment_status
+      FROM orders o
+      WHERE o.tenant_id = ${tenantId} AND o.id = ${orderId}
+      FOR UPDATE
+    ),
+    eligible_order AS MATERIALIZED (
+      SELECT lo.*
+      FROM locked_order lo
+      WHERE
+        (lo.status = 'pending' AND ${target} = 'processing'
+          AND lo.payment_status = 'paid'
+          AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.tenant_id = lo.tenant_id AND oi.order_id = lo.id))
+        OR
+        (lo.status IN ('pending', 'processing') AND ${target} = 'cancelled'
+          AND lo.payment_status <> 'paid'
+          AND NOT EXISTS (
+            SELECT 1 FROM payment_transactions pt
+            WHERE pt.tenant_id = lo.tenant_id AND pt.order_id = lo.id AND pt.status = 'pending'
+          ))
+        OR (lo.status = 'processing' AND ${target} = 'shipped')
+        OR (lo.status = 'shipped' AND ${target} = 'delivered')
+    ),
+    changed_order AS (
+      UPDATE orders o
+      SET status = ${target}
+      FROM eligible_order eo
+      WHERE o.tenant_id = eo.tenant_id AND o.id = eo.id
+      RETURNING o.id, o.tenant_id, o.customer_id, o.customer_name,
+                o.customer_email, o.status, o.payment_status
+    ),
+    restored_stock AS (
+      UPDATE products p
+      SET quantity = p.quantity + oi.quantity
+      FROM order_items oi
+      JOIN changed_order co ON co.tenant_id = oi.tenant_id AND co.id = oi.order_id
+      WHERE ${target} = 'cancelled'
+        AND p.tenant_id = oi.tenant_id AND p.id = oi.product_id
+      RETURNING p.id, p.tenant_id, p.name, oi.quantity, oi.order_id
+    ),
+    recorded_movements AS (
+      INSERT INTO stock_movements (
+        tenant_id, product_id, product_name, movement_type,
+        quantity_change, reference_type, reference_id, note
+      )
+      SELECT tenant_id, id, name, 'order_cancellation', quantity,
+             'order', order_id, 'Reserved stock restored after order cancellation'
+      FROM restored_stock
+      RETURNING id
+    )
+    SELECT id, customer_id, customer_name, customer_email, status, payment_status
+    FROM changed_order
+  `);
+  if (!rows[0]) return c.json({ detail: "Order not found or transition is not permitted by payment and fulfilment rules" }, 409);
+  return c.json(rows[0]);
+}
