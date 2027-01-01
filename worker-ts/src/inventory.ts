@@ -41,10 +41,21 @@ function validationError(c: Ctx, message: string) {
   return c.json({ detail: message }, 422);
 }
 
+function parsePagination(c: Ctx): { skip: number; limit: number } | null {
+  const rawSkip = c.req.query("skip");
+  const rawLimit = c.req.query("limit");
+  const skip = rawSkip === undefined ? 0 : Number(rawSkip);
+  const limit = rawLimit === undefined ? 50 : Number(rawLimit);
+  if (!Number.isSafeInteger(skip) || skip < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+    return null;
+  }
+  return { skip, limit };
+}
+
 export async function listProducts(c: Ctx) {
-  const skip = Math.max(0, Number(c.req.query("skip") ?? 0));
-  const limit = Math.min(100, Math.max(1, Number(c.req.query("limit") ?? 50)));
-  if (!Number.isInteger(skip) || !Number.isInteger(limit)) return validationError(c, "Invalid pagination");
+  const page = parsePagination(c);
+  if (!page) return validationError(c, "Invalid pagination; skip must be non-negative and limit must be between 1 and 100");
+  const { skip, limit } = page;
   const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
     SELECT id, name, quantity, price, category_id, supplier_id
     FROM products WHERE tenant_id = ${tenantId}
@@ -96,9 +107,9 @@ export async function createCategory(c: Ctx) {
 }
 
 export async function listCustomers(c: Ctx) {
-  const skip = Math.max(0, Number(c.req.query("skip") ?? 0));
-  const limit = Math.min(100, Math.max(1, Number(c.req.query("limit") ?? 50)));
-  if (!Number.isInteger(skip) || !Number.isInteger(limit)) return validationError(c, "Invalid pagination");
+  const page = parsePagination(c);
+  if (!page) return validationError(c, "Invalid pagination; skip must be non-negative and limit must be between 1 and 100");
+  const { skip, limit } = page;
   const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
     SELECT id, full_name, email, phone, address FROM customers
     WHERE tenant_id = ${tenantId} ORDER BY id DESC LIMIT ${limit} OFFSET ${skip}
