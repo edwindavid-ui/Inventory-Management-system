@@ -139,4 +139,50 @@ describe("inventory collection pagination", () => {
     expect(await response.json()).toMatchObject({ id: 11, full_name: "Test Customer" });
     expect(mocks.transaction).toHaveBeenCalledTimes(1);
   });
+
+  it("updates customer contact details within the tenant", async () => {
+    setupDatabase([{ id: 11, full_name: "Updated Customer", email: "customer@example.com" }]);
+    const response = await request("/v2/customers/11", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ full_name: "Updated Customer" }),
+    }, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ id: 11, full_name: "Updated Customer" });
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("serves supplier details through the tenant-scoped query", async () => {
+    setupDatabase([{ id: 3, name: "ABC Supplies", email: "abc@example.com" }]);
+    const response = await request("/v2/suppliers/3", {}, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ id: 3, name: "ABC Supplies" });
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("updates supplier contact information within the tenant", async () => {
+    setupDatabase([{ id: 3, name: "ABC Supplies", phone: "08011111111" }]);
+    const response = await request("/v2/suppliers/3", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "08011111111" }),
+    }, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ id: 3, phone: "08011111111" });
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks staff from editing products", async () => {
+    const { loadActiveIdentity } = await import("../src/security");
+    vi.mocked(loadActiveIdentity).mockResolvedValueOnce({
+      userId: 7, tenantId: 42, role: "staff", email: "staff@example.com",
+    });
+    const response = await request("/v2/products/9", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ price: 100 }),
+    }, env);
+    expect(response.status).toBe(403);
+    expect(mocks.database).not.toHaveBeenCalled();
+  });
 });
