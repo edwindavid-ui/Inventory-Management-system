@@ -93,6 +93,10 @@ def ensure_representative_staging_data(token):
     status, products, _ = call("/products?skip=0&limit=100", token=token)
     if status != 200:
         raise SystemExit(f"Could not inspect staging products: HTTP {status}: {products}")
+    if isinstance(products, dict):
+        products = products.get("products", products.get("items", products.get("results", products.get("data", []))))
+    if not isinstance(products, list):
+        raise SystemExit(f"Unexpected products response shape: {type(products).__name__}")
     product_by_name = {row.get("name"): row for row in products}
     # Keep the seed bounded: the Worker has a constrained per-isolate resource
     # budget, and each synchronous ORM write incurs a Hyperdrive round trip.
