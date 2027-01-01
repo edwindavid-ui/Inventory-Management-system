@@ -112,6 +112,18 @@ describe("inventory collection pagination", () => {
     expect(mocks.database).not.toHaveBeenCalled();
   });
 
+  it("creates products through a tenant-scoped transaction", async () => {
+    setupDatabase([{ id: 21, name: "Laptop", quantity: 8, price: 250000, category_id: 2, supplier_id: 3 }]);
+    const response = await request("/v2/products", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Laptop", quantity: 8, price: 250000, category_id: 2, supplier_id: 3 }),
+    }, env);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ id: 21, quantity: 8 });
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+  });
+
   it("creates suppliers using the active tenant context", async () => {
     setupDatabase([{ id: 3, name: "ABC Supplies", email: "abc@example.com", phone: "08000000000" }]);
     const response = await request("/v2/suppliers", {
