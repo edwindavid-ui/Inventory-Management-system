@@ -155,6 +155,15 @@ def test_api_requires_auth_and_isolates_business_records(monkeypatch):
         first_list = client.get("/products", headers=first_headers)
         assert first_list.status_code == 200
         assert any(row["id"] == product_id for row in first_list.json())
+        product_page = client.get("/products?skip=0&limit=1", headers=first_headers)
+        assert product_page.status_code == 200
+        assert len(product_page.json()) == 1
+        category_products_page = client.get(
+            f"/categories/{category_id}/products?skip=0&limit=1",
+            headers=first_headers,
+        )
+        assert category_products_page.status_code == 200
+        assert len(category_products_page.json()) == 1
 
         first_dashboard = client.get("/analytics/dashboard", headers=first_headers)
         assert first_dashboard.status_code == 200, first_dashboard.text
@@ -322,6 +331,37 @@ def test_api_requires_auth_and_isolates_business_records(monkeypatch):
         order_detail = client.get(f"/orders/{order_id}", headers=first_headers)
         assert order_detail.status_code == 200
         assert order_detail.json()["payment_status"] == "paid"
+        assert len(order_detail.json()["items"]) == 1
+        assert order_detail.json()["items"][0]["product_name"] == "First Tenant Product"
+
+        orders_page = client.get("/orders?skip=0&limit=1", headers=first_headers)
+        assert orders_page.status_code == 200
+        assert len(orders_page.json()) == 1
+        customer_orders_page = client.get(
+            f"/customers/{customer.json()['id']}/orders?skip=0&limit=1",
+            headers=first_headers,
+        )
+        assert customer_orders_page.status_code == 200
+        assert len(customer_orders_page.json()) == 1
+        assert customer_orders_page.json()[0]["payment_status"] == "paid"
+        assert len(customer_orders_page.json()[0]["items"]) == 1
+
+        low_stock_page = client.get(
+            "/reports/low-stock?threshold=5&skip=0&limit=1",
+            headers=first_headers,
+        )
+        assert low_stock_page.status_code == 200
+        assert low_stock_page.json()["low_stock_count"] == 1
+        assert len(low_stock_page.json()["products"]) == 1
+
+        movement_page = client.get(
+            "/analytics/stock-movements?skip=0&limit=1",
+            headers=first_headers,
+        )
+        assert movement_page.status_code == 200
+        assert movement_page.json()["count"] == 1
+        assert movement_page.json()["skip"] == 0
+        assert movement_page.json()["limit"] == 1
 
         processed = client.patch(
             f"/orders/{order_id}/status",
