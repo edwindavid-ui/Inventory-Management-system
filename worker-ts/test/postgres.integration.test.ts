@@ -19,9 +19,7 @@ import app from "../src/index";
 const adminUrl = process.env.DATABASE_URL;
 const appUrl = process.env.WORKER_TS_TEST_DATABASE_URL;
 
-if (!adminUrl || !appUrl) {
-  throw new Error("DATABASE_URL and WORKER_TS_TEST_DATABASE_URL are required for PostgreSQL integration tests");
-}
+const integrationDescribe = adminUrl && appUrl ? describe : describe.skip;
 
 const env = {
   APP_ENV: "test",
@@ -62,9 +60,9 @@ async function createProduct(name: string, quantity: number): Promise<number> {
   return (await response.json() as { id: number }).id;
 }
 
-describe("TypeScript routes against real PostgreSQL", () => {
+integrationDescribe("TypeScript routes against real PostgreSQL", () => {
   beforeAll(async () => {
-    admin = new Client({ connectionString: adminUrl });
+    admin = new Client({ connectionString: adminUrl! });
     await admin.connect();
 
     const suffix = crypto.randomUUID().replaceAll("-", "");
