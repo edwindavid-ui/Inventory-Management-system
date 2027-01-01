@@ -1,5 +1,4 @@
 """Cloudflare Python Worker entrypoint for the existing FastAPI application."""
-import asyncio
 import os
 
 from workers import asgi, env
@@ -29,9 +28,6 @@ for _key in _APPLICATION_ENV_KEYS:
 
 from database import configure_hyperdrive
 from maiin import app
-
-
-_database_operation_lock = asyncio.Lock()
 
 
 class HyperdriveASGIMiddleware:
@@ -72,14 +68,12 @@ class HyperdriveASGIMiddleware:
                 await response(scope, receive, send)
                 return
 
-            # Synchronous SQLAlchemy/Hyperdrive operations are not safe to run
-            # concurrently inside a Python Worker isolate. Serialize the full
-            # ASGI request lifetime (including response completion), not only
-            # call_next() in BaseHTTPMiddleware: call_next returns a streaming
-            # response before its body is fully sent, which otherwise releases
-            # the lock too early and allows overlapping ORM work.
-            async with _database_operation_lock:
-                await self.application(scope, receive, send)
+            # Each request creates and closes its own SQLAlchemy Session.
+            # NullPool delegates connection pooling to Hyperdrive, so requests
+            # do not share DB connections or ORM state. Do not hold an isolate-
+            # wide asyncio lock across ASGI response streaming: a cancelled or
+            # incomplete response can leave later requests waiting indefinitely.
+            await self.application(scope, receive, send)
             return
 
         await self.application(scope, receive, send)
