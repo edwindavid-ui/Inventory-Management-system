@@ -11,7 +11,20 @@ async function scoped<T>(c: Ctx, q: (sql: ReturnType<typeof database>, tenantId:
  const r = await sql.transaction([sql`SELECT set_config(${str("app.current_tenant_id")}, ${String(id.tenantId)}, true)`, q(sql, id.tenantId)]);
  return (r[1] ?? []) as T[];
 }
-const kobo = (v: unknown) => { const n = Number(v); if (!Number.isFinite(n) || n <= 0) return null; const x = Math.round((n + Number.EPSILON) * 100); return Number.isSafeInteger(x) ? x : null; };
+export function amountToKobo(value: unknown): number | null {
+  // PostgreSQL NUMERIC values arrive as decimal strings. Parse the decimal
+  // representation directly so large NGN amounts never pass through floats.
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const decimal = String(value).trim();
+  const match = /^(0|[1-9]\\d*)(?:\\.(\\d{1,2}))?$/.exec(decimal);
+  if (!match) return null;
+  const naira = Number(match[1]);
+  const fraction = Number((match[2] ?? "").padEnd(2, "0") || "0");
+  if (!Number.isSafeInteger(naira) || naira < 0) return null;
+  const result = naira * 100 + fraction;
+  return Number.isSafeInteger(result) && result > 0 ? result : null;
+}
+const kobo = amountToKobo;
 type Reconciliation = { status: "success" | "not_found" | "mismatch"; requires_refund?: boolean; reason?: string };
 
 async function reconcileVerifiedPayment(
