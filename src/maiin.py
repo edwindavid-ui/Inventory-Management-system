@@ -639,10 +639,22 @@ def create_order(
     )
 
     db.add(new_order)
-    db.commit()
-    db.refresh(new_order)
+    db.flush()
 
-    return new_order
+    # Build the response from the values already in memory. Refreshing the
+    # ORM instance after commit forces an avoidable extra SELECT and adds CPU
+    # and Hyperdrive round-trip cost to this hot write path.
+    response = {
+        "id": new_order.id,
+        "tenant_id": new_order.tenant_id,
+        "customer_id": new_order.customer_id,
+        "customer_name": new_order.customer_name,
+        "customer_email": new_order.customer_email,
+        "status": new_order.status or "pending",
+        "payment_status": new_order.payment_status or "unpaid",
+    }
+    db.commit()
+    return response
 
 @app.post("/orders/{order_id}/items", status_code=201)
 def add_order_item(
