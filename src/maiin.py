@@ -12,6 +12,7 @@ from typing import Literal
 import models
 import os
 import httpx
+import asyncpg
 import uuid
 from fastapi import Request
 from fastapi.middleware.gzip import GZipMiddleware
@@ -233,37 +234,59 @@ def health_check():
 
 
 @app.get("/ready")
-async def readiness_check():
-    # Keep this synchronous SQLAlchemy operation on the Worker event loop.
-    # Cloudflare's per-isolate lock in cloudflare_worker.py serializes it safely.
-    db = SessionLocal()
-    try:
+async def readiness_check(request: Request):
+    binding = request.scope.get("hyperdrive")
+    if binding is not None:
+        # asyncpg is Cloudflare's recommended asynchronous PostgreSQL driver.
+        # Hyperdrive owns the upstream pool, so connect and close per request.
+        connection = None
         try:
-            db.execute(text("SELECT 1"))
+            connection = await asyncpg.connect(
+                host=str(binding.host),
+                port=int(binding.port),
+                user=str(binding.user),
+                password=str(binding.password),
+                database=str(binding.database),
+                ssl=False,
+                timeout=5,
+                command_timeout=5,
+            )
+            await connection.execute("SELECT 1")
         except Exception:
             raise HTTPException(status_code=503, detail="Database is not ready")
-
-        if os.getenv("APP_ENV", "development").lower() == "production":
-            redis_url = os.getenv("REDIS_URL")
-            if not redis_url:
-                raise HTTPException(status_code=503, detail="Redis is required in production")
-            if Redis is None:
-                raise HTTPException(status_code=503, detail="Redis client is unavailable in this runtime")
-            client = Redis.from_url(
-                redis_url,
-                socket_connect_timeout=1,
-                socket_timeout=1,
-            )
+        finally:
+            if connection is not None:
+                await connection.close()
+    else:
+        # Local/container readiness continues to use the configured SQLAlchemy engine.
+        db = SessionLocal()
+        try:
             try:
-                client.ping()
+                db.execute(text("SELECT 1"))
             except Exception:
-                raise HTTPException(status_code=503, detail="Redis is not ready")
-            finally:
-                client.close()
+                raise HTTPException(status_code=503, detail="Database is not ready")
+        finally:
+            db.close()
 
-        return {"status": "ready"}
-    finally:
-        db.close()
+    if os.getenv("APP_ENV", "development").lower() == "production":
+        redis_url = os.getenv("REDIS_URL")
+        if not redis_url:
+            raise HTTPException(status_code=503, detail="Redis is required in production")
+        if Redis is None:
+            raise HTTPException(status_code=503, detail="Redis client is unavailable in this runtime")
+        client = Redis.from_url(
+            redis_url,
+            socket_connect_timeout=1,
+            socket_timeout=1,
+        )
+        try:
+            client.ping()
+        except Exception:
+            raise HTTPException(status_code=503, detail="Redis is not ready")
+        finally:
+            client.close()
+
+    return {"status": "ready"}
 
 def record_stock_movement(
     db: Session,
