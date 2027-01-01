@@ -54,48 +54,47 @@ def analytics_dashboard(
     today_start = _utc_day_start(today)
     tomorrow_start = _utc_day_start(today + timedelta(days=1))
 
-    product_count = db.query(func.count(models.ProductModel.id)).scalar() or 0
-    inventory_value = db.query(
-        func.coalesce(func.sum(models.ProductModel.quantity * models.ProductModel.price), 0)
-    ).scalar() or 0
-    low_stock_count = db.query(func.count(models.ProductModel.id)).filter(
-        models.ProductModel.quantity <= low_stock_threshold,
-        models.ProductModel.quantity > 0,
-    ).scalar() or 0
-    out_of_stock_count = db.query(func.count(models.ProductModel.id)).filter(
-        models.ProductModel.quantity <= 0
-    ).scalar() or 0
-    customer_count = db.query(func.count(models.CustomerModel.id)).scalar() or 0
-
-    status_rows = db.query(
-        models.OrderModel.status,
-        func.count(models.OrderModel.id),
-    ).group_by(models.OrderModel.status).all()
-    orders_by_status = {status: count for status, count in status_rows}
-
-    today_transactions = db.query(
-        func.coalesce(func.sum(models.PaymentTransactionModel.amount), 0),
-        func.count(models.PaymentTransactionModel.id),
-    ).filter(
-        models.PaymentTransactionModel.status == "success",
-        models.PaymentTransactionModel.created_at >= today_start,
-        models.PaymentTransactionModel.created_at < tomorrow_start,
+    # Keep dashboard reads set-based: one product aggregate, one customer count,
+    # one grouped order/payment-status aggregate, and one payment aggregate.
+    product_metrics = db.query(
+        func.count(models.ProductModel.id),
+        func.coalesce(
+            func.sum(models.ProductModel.quantity * models.ProductModel.price), 0
+        ),
+        func.count(models.ProductModel.id).filter(
+            models.ProductModel.quantity <= low_stock_threshold,
+            models.ProductModel.quantity > 0,
+        ),
+        func.count(models.ProductModel.id).filter(
+            models.ProductModel.quantity <= 0,
+        ),
     ).one()
+    customer_count = db.query(
+        func.count(models.CustomerModel.id)
+    ).scalar() or 0
 
-    outstanding_orders = db.query(func.count(models.OrderModel.id)).filter(
-        models.OrderModel.payment_status != "paid",
-        models.OrderModel.status != "cancelled",
-    ).scalar() or 0
-    cancelled_orders = db.query(func.count(models.OrderModel.id)).filter(
-        models.OrderModel.status == "cancelled"
-    ).scalar() or 0
-    cancelled_paid_orders = db.query(func.count(models.OrderModel.id)).filter(
-        models.OrderModel.status == "cancelled",
-        models.OrderModel.payment_status == "paid",
-    ).scalar() or 0
-    failed_payments = db.query(func.count(models.PaymentTransactionModel.id)).filter(
-        models.PaymentTransactionModel.status == "failed"
-    ).scalar() or 0
+    order_rows = db.query(
+        models.OrderModel.status,
+        models.OrderModel.payment_status,
+        func.count(models.OrderModel.id),
+    ).group_by(
+        models.OrderModel.status,
+        models.OrderModel.payment_status,
+    ).all()
+
+    orders_by_status = defaultdict(int)
+    outstanding_orders = 0
+    cancelled_orders = 0
+    cancelled_paid_orders = 0
+    for status, payment_status, count in order_rows:
+        orders_by_status[status] += int(count)
+        if payment_status != "paid" and status != "cancelled":
+            outstanding_orders += int(count)
+        if status == "cancelled":
+            cancelled_orders += int(count)
+            if payment_status == "paid":
+                cancelled_paid_orders += int(count)
+
     duplicate_successful_orders = db.query(
         models.PaymentTransactionModel.order_id
     ).filter(
@@ -107,29 +106,49 @@ def analytics_dashboard(
     ).subquery()
     duplicate_successful_order_count = db.query(
         func.count()
-    ).select_from(duplicate_successful_orders).scalar() or 0
+    ).select_from(duplicate_successful_orders).scalar_subquery()
+
+    payment_metrics = db.query(
+        func.coalesce(
+            func.sum(models.PaymentTransactionModel.amount).filter(
+                models.PaymentTransactionModel.status == "success",
+                models.PaymentTransactionModel.created_at >= today_start,
+                models.PaymentTransactionModel.created_at < tomorrow_start,
+            ),
+            0,
+        ),
+        func.count(models.PaymentTransactionModel.id).filter(
+            models.PaymentTransactionModel.status == "success",
+            models.PaymentTransactionModel.created_at >= today_start,
+            models.PaymentTransactionModel.created_at < tomorrow_start,
+        ),
+        func.count(models.PaymentTransactionModel.id).filter(
+            models.PaymentTransactionModel.status == "failed",
+        ),
+        duplicate_successful_order_count,
+    ).one()
 
     result = {
         "as_of": datetime.now(timezone.utc).isoformat(),
         "today": {
-            "revenue": float(today_transactions[0] or 0),
-            "successful_payment_transactions": int(today_transactions[1] or 0),
+            "revenue": float(payment_metrics[0] or 0),
+            "successful_payment_transactions": int(payment_metrics[1] or 0),
         },
         "inventory": {
-            "product_count": int(product_count),
-            "inventory_valuation_at_current_sale_prices": float(inventory_value),
-            "low_stock_count": int(low_stock_count),
-            "out_of_stock_count": int(out_of_stock_count),
+            "product_count": int(product_metrics[0] or 0),
+            "inventory_valuation_at_current_sale_prices": float(product_metrics[1] or 0),
+            "low_stock_count": int(product_metrics[2] or 0),
+            "out_of_stock_count": int(product_metrics[3] or 0),
             "low_stock_threshold": low_stock_threshold,
         },
         "customers": {"total": int(customer_count)},
         "orders": {
-            "by_status": orders_by_status,
+            "by_status": dict(orders_by_status),
             "outstanding_payment_orders": int(outstanding_orders),
             "cancelled_orders": int(cancelled_orders),
             "cancelled_paid_orders_requiring_refund_review": int(cancelled_paid_orders),
-            "failed_payment_transactions": int(failed_payments),
-            "orders_with_multiple_successful_payments": int(duplicate_successful_order_count),
+            "failed_payment_transactions": int(payment_metrics[2] or 0),
+            "orders_with_multiple_successful_payments": int(payment_metrics[3] or 0),
         },
         "notes": [
             "Inventory valuation uses current product selling prices, not purchase cost.",
@@ -315,10 +334,16 @@ def business_recommendations(
             "reason": "Multiple successful payment transactions exist for the same order; reconcile duplicate charges and refunds.",
         })
 
-    cancelled_paid = db.query(func.count(models.OrderModel.id)).filter(
-        models.OrderModel.status == "cancelled",
-        models.OrderModel.payment_status == "paid",
-    ).scalar() or 0
+    cancelled_paid, outstanding = db.query(
+        func.count(models.OrderModel.id).filter(
+            models.OrderModel.status == "cancelled",
+            models.OrderModel.payment_status == "paid",
+        ),
+        func.count(models.OrderModel.id).filter(
+            models.OrderModel.payment_status != "paid",
+            models.OrderModel.status != "cancelled",
+        ),
+    ).one()
     if cancelled_paid:
         recommendations.append({
             "type": "refund_review",
@@ -327,10 +352,6 @@ def business_recommendations(
             "reason": "These cancelled orders have successful payments and require refund reconciliation.",
         })
 
-    outstanding = db.query(func.count(models.OrderModel.id)).filter(
-        models.OrderModel.payment_status != "paid",
-        models.OrderModel.status != "cancelled",
-    ).scalar() or 0
     if outstanding:
         recommendations.append({
             "type": "payment_follow_up",
