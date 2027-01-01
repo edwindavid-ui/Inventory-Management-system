@@ -70,16 +70,40 @@ using a controlled migration rehearsal so that Alembic history and actual
 schema state agree. Do not apply this to the production/default branch without
 explicit approval.
 
+## TypeScript route-to-PostgreSQL integration now in CI
+
+The Backend CI workflow now runs `worker-ts/test/postgres.integration.test.ts`
+after applying all Alembic migrations (including revision `20270101_0006`)
+and granting a restricted `inventory_app_ci` role.
+
+The route integration suite has passed against the CI PostgreSQL 16 service.
+It executes the actual Hono route handlers through the PostgreSQL driver and
+verifies:
+
+- Product creation and its opening-stock ledger entry.
+- A guessed product ID from another tenant returns 404.
+- Two concurrent orders competing for the last unit result in one reservation
+  and one conflict, with stock never becoming negative.
+- Cancelling an unpaid order restores reserved stock and records a
+  cancellation movement.
+
+This is real route-to-PostgreSQL integration, not a mocked database test.
+It is still a Node.js test process using the same route modules and
+`node-postgres` adapter; it is not yet a request served by Wrangler inside the
+Cloudflare Workers runtime or a request against the Neon staging endpoint.
+
 ## What this does not prove
 
-- The TypeScript Worker has not yet been run over HTTP against this Neon branch.
-- TypeScript route SQL, transaction behavior, and concurrency have not yet
-  been exercised end-to-end against PostgreSQL.
+- The TypeScript Worker has not yet been run over HTTP in Wrangler against the
+  Neon staging branch.
+- The TypeScript Worker has not been deployed to Cloudflare staging.
+- Neon staging's Alembic version remains `20261231_0005`; the pending-payment
+  index exists there but migration revision `20270101_0006` is not yet recorded.
 - The deployed Python Worker is a separate runtime and does not establish
   TypeScript Worker deployment or readiness.
 - No production deployment or production database mutation was performed.
 
 The next integration milestone is to run the TypeScript Worker in a local
-Cloudflare runtime with a staging-only database connection, then exercise
-registration, product creation/opening stock, stock reservation under
-concurrency, tenant isolation, payment reconciliation, and cancellation.
+Cloudflare runtime against the isolated Neon staging branch, then verify
+readiness, registration/authentication, and the same inventory/order flows
+through HTTP.
