@@ -6,6 +6,14 @@ import { hashPassword } from "./auth";
 
 type Ctx = Context<{ Bindings: Env; Variables: AppVariables }>;
 const members = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+
+async function tenantRows<T>(sql: ReturnType<typeof database>, tenantId: number, statement: any): Promise<T[]> {
+  const results = await sql.transaction([
+    sql`SELECT set_config('app.current_tenant_id', ${String(tenantId)}, true)`,
+    statement,
+  ]);
+  return (results[1] ?? []) as T[];
+}
 const createSchema = z.object({
   email: z.string().trim().email().max(255).transform(v => v.toLowerCase()),
   role: z.enum(["admin", "manager", "staff"]).default("staff"),
@@ -24,12 +32,12 @@ members.get("/members", async (c) => {
   const actor = c.get("identity");
   if (!canManage(actor.role)) return denied(c);
   const sql = database(c.env);
-  const rows = await sql`
+  const rows = await tenantRows(sql, actor.tenantId, sql`
     SELECT m.id AS membership_id, m.user_id, u.email, m.role, m.is_active, m.created_at
     FROM memberships m JOIN users u ON u.id = m.user_id
     WHERE m.tenant_id = ${actor.tenantId}
     ORDER BY m.created_at ASC, m.id ASC
-  `;
+  `);
   return c.json(rows);
 });
 
@@ -44,7 +52,7 @@ members.post("/members", async (c) => {
   }
   const sql = database(c.env);
   try {
-    const existing = await sql`SELECT id, is_active FROM users WHERE email = ${p.email} LIMIT 1`;
+    const existing = await tenantRows(sql, actor.tenantId, sql`SELECT id, is_active FROM users WHERE email = ${p.email} LIMIT 1`);
     const existingUser = existing[0] as { id: number; is_active: boolean } | undefined;
     if (existingUser && !existingUser.is_active) {
       return c.json({ detail: "This account is inactive and cannot be added to a business" }, 403);
@@ -57,15 +65,15 @@ members.post("/members", async (c) => {
     }
     let rows;
     if (existingUser) {
-      rows = await sql`
+      rows = await tenantRows(sql, actor.tenantId, sql`
         INSERT INTO memberships (user_id, tenant_id, role, is_active)
         SELECT id, ${actor.tenantId}, ${p.role}, TRUE
         FROM users WHERE id = ${existingUser.id} AND is_active = TRUE
         RETURNING id AS membership_id, user_id, role, is_active
-      `;
+      `);
     } else {
       const passwordHash = await hashPassword(p.password!);
-      rows = await sql`
+      rows = await tenantRows(sql, actor.tenantId, sql`
         WITH new_user AS (
           INSERT INTO users (email, password_hash, is_active)
           VALUES (${p.email}, ${passwordHash}, TRUE)
@@ -78,7 +86,7 @@ members.post("/members", async (c) => {
         )
         SELECT new_membership.*, new_user.email
         FROM new_membership CROSS JOIN new_user
-      `;
+      `);
     }
     const row = rows[0] as {membership_id:number;user_id:number;role:string;is_active:boolean;email?:string}|undefined;
     if (!row) return c.json({ detail: "Unable to create membership" }, 409);
@@ -102,7 +110,7 @@ members.patch("/members/:membershipId", async (c) => {
     return c.json({ detail: "Only the business owner can appoint another admin" }, 403);
   }
   const sql = database(c.env);
-  const rows = await sql`
+  const rows = await tenantRows(sql, actor.tenantId, sql`
     WITH changed AS (
       UPDATE memberships
       SET role = ${parsed.data.role}
@@ -120,7 +128,7 @@ members.patch("/members/:membershipId", async (c) => {
       RETURNING s.id
     )
     SELECT changed.membership_id, changed.user_id, changed.role FROM changed
-  `;
+  `);
   const row = rows[0] as {membership_id:number;user_id:number;role:string}|undefined;
   if (!row) return c.json({ detail: "Membership not found or your role cannot change it" }, 404);
   return c.json(row);
@@ -134,7 +142,7 @@ members.delete("/members/:membershipId", async (c) => {
     return c.json({ detail: "Invalid membership identifier" }, 422);
   }
   const sql = database(c.env);
-  const rows = await sql`
+  const rows = await tenantRows(sql, actor.tenantId, sql`
     WITH deactivated AS (
       UPDATE memberships
       SET is_active = FALSE
@@ -151,7 +159,7 @@ members.delete("/members/:membershipId", async (c) => {
       RETURNING s.id
     )
     SELECT membership_id FROM deactivated
-  `;
+  `);
   if (!rows[0]) return c.json({ detail: "Membership not found or cannot be deactivated" }, 404);
   return c.json({ message: "Business membership deactivated; refresh sessions revoked" });
 });
