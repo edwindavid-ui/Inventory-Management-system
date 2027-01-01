@@ -114,24 +114,25 @@ def ensure_representative_staging_data(token):
     # budget, and each synchronous ORM write incurs a Hyperdrive round trip.
     # Twenty representative products are enough to exercise pagination and
     # analytics without making the benchmark itself exhaust Worker resources.
-    for index in range(1, 21):
-        name = f"Staging Performance Product {index:03d}"
-        if name in product_by_name:
-            continue
-        status, product, _ = call(
-            "/products",
-            method="POST",
-            payload={
-                "name": name,
-                "quantity": 1000,
-                "price": 1999.0 + index,
-                "category_id": category_id,
-            },
-            token=token,
-        )
-        if status != 201:
-            raise SystemExit(f"Could not seed staging product {index}: HTTP {status}: {product}")
-        product_by_name[name] = product
+    if not products:
+            for index in range(1, 21):
+                name = f"Staging Performance Product {index:03d}"
+            if name in product_by_name:
+                continue
+            status, product, _ = call(
+                "/products",
+                method="POST",
+                payload={
+                    "name": name,
+                    "quantity": 1000,
+                    "price": 1999.0 + index,
+                    "category_id": category_id,
+                },
+                token=token,
+            )
+            if status != 201:
+                raise SystemExit(f"Could not seed staging product {index}: HTTP {status}: {product}")
+            product_by_name[name] = product
 
     status, customers, _ = call("/customers?skip=0&limit=100", token=token)
     if status != 200:
@@ -172,7 +173,7 @@ def ensure_representative_staging_data(token):
         )
     if not isinstance(orders, list):
         raise SystemExit("Unexpected orders response shape")
-    seed_product_id = product_by_name["Staging Performance Product 001"]["id"]
+    seed_product_id = products[0]["id"] if products else product_by_name["Staging Performance Product 001"]["id"]
     for index in range(len(orders) + 1, 11):
         status, order, _ = call(
             "/orders",
