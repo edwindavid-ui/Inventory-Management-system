@@ -87,7 +87,7 @@ class RequestTelemetryASGIMiddleware:
                 "sql_count": metrics["sql_count"],
             }
             try:
-                logger.info(json.dumps(record, separators=(",", ":"), sort_keys=True))
+                print(json.dumps(record, separators=(",", ":"), sort_keys=True), flush=True)
             except Exception:
                 pass
             _current_metrics.reset(token)
