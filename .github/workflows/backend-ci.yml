@@ -73,6 +73,22 @@ jobs:
           DATABASE_URL=postgresql+psycopg2://inventory_app_ci:inventory_app_ci@localhost:5432/inventory_test PYTHONPATH=src python tests/verify_postgres_payment_safety.py
           DATABASE_URL=postgresql+psycopg2://inventory_app_ci:inventory_app_ci@localhost:5432/inventory_test PYTHONPATH=src python tests/verify_postgres_order_safety.py
 
+      - name: Set up Node.js for TypeScript PostgreSQL integration
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install TypeScript Worker dependencies
+        working-directory: worker-ts
+        run: npm install --no-audit --no-fund
+
+      - name: Run TypeScript routes against real PostgreSQL
+        working-directory: worker-ts
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/inventory_test
+          WORKER_TS_TEST_DATABASE_URL: postgresql://inventory_app_ci:inventory_app_ci@localhost:5432/inventory_test
+        run: npm run test:integration
+
       - name: Run automated tests
         run: python -m pytest -q
 
