@@ -19,11 +19,17 @@ const customerInput = z.object({
   address: z.string().max(255).nullable().optional(),
 });
 
-async function scoped<T>(c: Ctx, query: (sql: ReturnType<typeof database>, tenantId: number) => Promise<T>): Promise<T> {
+async function scoped<T>(c: Ctx, query: (sql: ReturnType<typeof database>, tenantId: number) => any): Promise<T> {
   const identity = c.get("identity");
   const sql = database(c.env);
-  // Keep tenant_id explicit in every query as defence in depth alongside RLS.
-  return query(sql, identity.tenantId);
+  // RLS context is set transaction-locally and the actual tenant query runs
+  // in that same PostgreSQL transaction. Explicit tenant predicates remain.
+  const tenantId = identity.tenantId;
+  const results = await sql.transaction([
+    sql`SELECT set_config('app.current_tenant_id', ${String(tenantId)}, true)`,
+    query(sql, tenantId),
+  ]);
+  return results[1] as T;
 }
 function canWrite(c: Ctx): boolean {
   return ["owner", "admin", "manager"].includes(c.get("identity").role);
