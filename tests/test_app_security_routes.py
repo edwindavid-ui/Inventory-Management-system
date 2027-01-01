@@ -76,12 +76,27 @@ def test_api_requires_auth_and_isolates_business_records(monkeypatch):
         revoked = client.post("/auth/refresh", json={"refresh_token": rotated_refresh})
         assert revoked.status_code == 401
 
-        login = client.post("/auth/login", json={
-            "email": "owner1@example.com",
-            "password": "first-business-secure-password",
-            "business_slug": "first-test-business",
-        })
+        # Guard the login query optimisation against future regressions.
+        from sqlalchemy import event
+
+        login_selects = []
+
+        def record_login_select(_conn, _cursor, statement, _parameters, _context, _executemany):
+            if statement.lstrip().upper().startswith("SELECT"):
+                login_selects.append(statement)
+
+        event.listen(engine, "before_cursor_execute", record_login_select)
+        try:
+            login = client.post("/auth/login", json={
+                "email": "owner1@example.com",
+                "password": "first-business-secure-password",
+                "business_slug": "first-test-business",
+            })
+        finally:
+            event.remove(engine, "before_cursor_execute", record_login_select)
+
         assert login.status_code == 200, login.text
+        assert len(login_selects) == 1, f"Expected one login identity SELECT, observed {len(login_selects)}"
 
         # Logging out one device/session must not let replay of that revoked
         # token revoke a different, still-active session.
