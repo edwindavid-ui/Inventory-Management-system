@@ -6,7 +6,7 @@ import { loadActiveIdentity } from "./security";
 import { authRoutes, logoutSession } from "./auth";
 import { memberRoutes } from "./members";
 import { z } from "zod";
-import { listProducts, createProduct, listCategories, createCategory, listCustomers, createCustomer } from "./inventory";
+import { listProducts, createProduct, listCategories, createCategory, listCustomers, createCustomer, adjustStock, listStockMovements } from "./inventory";
 import { listOrders, createOrder, getOrder, addOrderItem, updateOrderItem, updateOrderStatus } from "./orders";
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -66,6 +66,8 @@ app.use("/v2/*", async (c, next) => {
 
 app.get("/v2/products", listProducts);
 app.post("/v2/products", createProduct);
+app.patch("/v2/products/:productId/stock", adjustStock);
+app.get("/v2/stock-movements", listStockMovements);
 app.get("/v2/categories", listCategories);
 app.post("/v2/categories", createCategory);
 app.get("/v2/customers", listCustomers);
