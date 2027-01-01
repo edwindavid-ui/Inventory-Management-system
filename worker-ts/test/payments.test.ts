@@ -158,7 +158,7 @@ describe("Paystack database reconciliation", () => {
     });
     const response = await signedSuccessWebhook("PAY-DB-00002");
     expect(response.status).toBe(200);
-    expect((await response.json()).requires_refund).toBe(false);
+    expect((await response.json() as { requires_refund: boolean }).requires_refund).toBe(false);
     expect(sqlMock.transaction).toHaveBeenCalledTimes(1);
   });
 
