@@ -167,7 +167,18 @@ function mockReconciliationDatabase(options: {
     {
       transaction: vi.fn(async (_statements: unknown[]) => [
         [],
-        [locked],
+        [{ order_id: 91 }],
+        [{
+          id: 91,
+          order_status: locked.order_status,
+          order_payment_status: locked.order_payment_status,
+        }],
+        [{
+          id: 17,
+          order_id: 91,
+          payment_status: locked.payment_status,
+          amount_matches: locked.amount_matches,
+        }],
         [{ has_other_success: options.hasOtherSuccess ?? false }],
         options.paymentUpdated === false ? [] : [{ id: 17, order_id: 91 }],
         options.orderUpdated === false ? [] : [{ id: 91 }],
@@ -204,7 +215,7 @@ describe("Paystack database reconciliation", () => {
     });
     expect(sqlMock.transaction).toHaveBeenCalledTimes(1);
     const statements = sqlMock.transaction.mock.calls[0]?.[0] as unknown[];
-    expect(statements).toHaveLength(5);
+    expect(statements).toHaveLength(7);
   });
 
   it("acknowledges a repeated successful notification without requiring a second state change", async () => {
