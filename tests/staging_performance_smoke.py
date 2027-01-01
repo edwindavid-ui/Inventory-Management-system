@@ -75,6 +75,10 @@ def ensure_representative_staging_data(token):
     status, categories, _ = call("/categories?skip=0&limit=100", token=token)
     if status != 200:
         raise SystemExit(f"Could not inspect staging categories: HTTP {status}: {categories}")
+    if isinstance(categories, dict):
+        categories = categories.get("categories", categories.get("items", categories.get("results", categories.get("data", []))))
+    if not isinstance(categories, list):
+        raise SystemExit("Unexpected categories response shape")
     category = next(
         (row for row in categories if row.get("name") == "Staging Performance Category"),
         None,
@@ -124,6 +128,10 @@ def ensure_representative_staging_data(token):
     status, customers, _ = call("/customers?skip=0&limit=100", token=token)
     if status != 200:
         raise SystemExit(f"Could not inspect staging customers: HTTP {status}: {customers}")
+    if isinstance(customers, dict):
+        customers = customers.get("customers", customers.get("items", customers.get("results", customers.get("data", []))))
+    if not isinstance(customers, list):
+        raise SystemExit("Unexpected customers response shape")
     customer = next(
         (row for row in customers if row.get("email") == "staging-performance@inventory.example.com"),
         None,
@@ -144,6 +152,10 @@ def ensure_representative_staging_data(token):
     status, orders, _ = call("/orders?skip=0&limit=100", token=token)
     if status != 200:
         raise SystemExit(f"Could not inspect staging orders: HTTP {status}: {orders}")
+    if isinstance(orders, dict):
+        orders = orders.get("orders", orders.get("items", orders.get("results", orders.get("data", []))))
+    if not isinstance(orders, list):
+        raise SystemExit("Unexpected orders response shape")
     seed_product_id = product_by_name["Staging Performance Product 001"]["id"]
     for index in range(len(orders) + 1, 11):
         status, order, _ = call(
