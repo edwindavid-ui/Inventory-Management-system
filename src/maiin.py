@@ -24,6 +24,10 @@ from tenant_context import set_request_identity, reset_request_identity
 from auth_api import router as auth_router
 from rate_limit import enforce_rate_limit, get_client_ip
 from analytics_api import router as analytics_router
+try:
+    import asyncpg
+except ImportError:  # Local/test installs may not include the Worker-only driver.
+    asyncpg = None
 
 
 PAYSTACK_SECRET_KEY = os.getenv("PAYSTACK_SECRET_KEY")
@@ -251,17 +255,40 @@ def health_check():
 
 
 @app.get("/ready")
-def readiness_check():
-    # Use the same synchronous SQLAlchemy/Hyperdrive path as the rest of the
-    # application. Cloudflare middleware serializes this short DB operation.
-    db = SessionLocal()
-    try:
+async def readiness_check(request: Request):
+    # Keep SQLAlchemy synchronous for all application ORM work and tenant/RLS
+    # enforcement. The Cloudflare health probe uses asyncpg directly so several
+    # simultaneous probes do not contend on the synchronous Worker DB lock.
+    if os.getenv("CLOUDFLARE_WORKERS") == "1":
+        binding = request.scope.get("hyperdrive")
+        if binding is None or asyncpg is None:
+            raise HTTPException(status_code=503, detail="Database readiness driver is unavailable")
+        connection = None
+        try:
+            connection = await asyncpg.connect(
+                host=str(binding.host),
+                port=int(binding.port),
+                user=str(binding.user),
+                password=str(binding.password),
+                database=str(binding.database),
+                ssl=False,
+                timeout=5,
+                command_timeout=5,
+            )
+            await connection.fetchval("SELECT 1")
+        except Exception:
+            raise HTTPException(status_code=503, detail="Database is not ready")
+        finally:
+            if connection is not None:
+                await connection.close()
+    else:
+        db = SessionLocal()
         try:
             db.execute(text("SELECT 1"))
         except Exception:
             raise HTTPException(status_code=503, detail="Database is not ready")
-    finally:
-        db.close()
+        finally:
+            db.close()
 
     if os.getenv("APP_ENV", "development").lower() == "production":
         redis_url = os.getenv("REDIS_URL")
@@ -269,11 +296,7 @@ def readiness_check():
             raise HTTPException(status_code=503, detail="Redis is required in production")
         if Redis is None:
             raise HTTPException(status_code=503, detail="Redis client is unavailable in this runtime")
-        client = Redis.from_url(
-            redis_url,
-            socket_connect_timeout=1,
-            socket_timeout=1,
-        )
+        client = Redis.from_url(redis_url, socket_connect_timeout=1, socket_timeout=1)
         try:
             client.ping()
         except Exception:
