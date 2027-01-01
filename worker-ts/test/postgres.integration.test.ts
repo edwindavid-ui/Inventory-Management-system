@@ -25,13 +25,16 @@ const env = {
   APP_ENV: "test",
   JWT_SECRET_KEY: "integration-test-secret-that-is-long-enough",
   HYPERDRIVE: { connectionString: appUrl },
+  PAYSTACK_WEBHOOK_SECRET: "integration-paystack-secret",
 } as never;
 
 let admin: Client;
 let tenantId: number;
 let otherTenantId: number;
 let categoryId: number;
+let otherCategoryId: number;
 let customerId: number;
+let otherTenantCustomerId: number;
 let otherTenantProductId: number;
 
 async function request(path: string, init: RequestInit = {}) {
@@ -89,12 +92,19 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
       "INSERT INTO categories(tenant_id, name) VALUES ($1, $2) RETURNING id",
       [otherTenantId, "Other integration category " + suffix],
     );
+    otherCategoryId = Number(otherCategory.rows[0].id);
 
     const customer = await admin.query(
       "INSERT INTO customers(tenant_id, full_name, email) VALUES ($1, $2, $3) RETURNING id",
       [tenantId, "Integration Customer", "customer-" + suffix + "@example.test"],
     );
     customerId = Number(customer.rows[0].id);
+
+    const otherCustomer = await admin.query(
+      "INSERT INTO customers(tenant_id, full_name, email) VALUES ($1, $2, $3) RETURNING id",
+      [otherTenantId, "Other Tenant Customer", "other-customer-" + suffix + "@example.test"],
+    );
+    otherTenantCustomerId = Number(otherCustomer.rows[0].id);
 
     const otherProduct = await admin.query(
       "INSERT INTO products(tenant_id, name, quantity, price, category_id) VALUES ($1, $2, 7, 100, $3) RETURNING id",
@@ -148,6 +158,172 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
       [tenantId, productId],
     );
     expect(state.rows[0]).toEqual({ quantity: 0, reserved_lines: "1", reservations: "1" });
+  }, 30000);
+
+
+  it("rejects cross-tenant category and customer references on writes", async () => {
+    const productResponse = await request("/v2/products", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Cross-tenant category probe",
+        quantity: 1,
+        price: 100,
+        category_id: otherCategoryId,
+      }),
+    });
+    expect(productResponse.status).toBe(404);
+
+    const orderResponse = await request("/v2/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ customer_id: otherTenantCustomerId }),
+    });
+    expect(orderResponse.status).toBe(404);
+  });
+
+  it("reconciles a correctly signed Paystack payment against the real order amount", async () => {
+    const productId = await createProduct("Verified payment product", 1);
+    const orderId = await createOrder();
+    const item = await request(`/v2/orders/${orderId}/items`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ product_id: productId, quantity: 1 }),
+    });
+    expect(item.status).toBe(201);
+
+    const reference = "TS-PAY-" + crypto.randomUUID().replaceAll("-", "");
+    await admin.query(
+      "INSERT INTO payment_transactions(tenant_id, order_id, reference, amount, provider, status) VALUES ($1, $2, $3, 1250.50, 'paystack', 'pending')",
+      [tenantId, orderId, reference],
+    );
+
+    const body = JSON.stringify({
+      event: "charge.success",
+      data: { reference, amount: 125050, currency: "NGN", status: "success" },
+    });
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode("integration-paystack-secret"),
+      { name: "HMAC", hash: "SHA-512" },
+      false,
+      ["sign"],
+    );
+    const signatureBytes = new Uint8Array(
+      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)),
+    );
+    const signature = Array.from(signatureBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const response = await app.request("/payments/webhook", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-paystack-signature": signature },
+      body,
+    }, env);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      message: "Payment reconciled",
+      requires_refund: false,
+    });
+    const state = await admin.query(
+      "SELECT pt.status AS payment_status, o.payment_status AS order_payment_status FROM payment_transactions pt JOIN orders o ON o.tenant_id=pt.tenant_id AND o.id=pt.order_id WHERE pt.tenant_id=$1 AND pt.reference=$2",
+      [tenantId, reference],
+    );
+    expect(state.rows[0]).toEqual({ payment_status: "success", order_payment_status: "paid" });
+  }, 30000);
+
+  it("leaves the order unpaid when a signed payment amount is incorrect", async () => {
+    const productId = await createProduct("Mismatched payment product", 1);
+    const orderId = await createOrder();
+    const item = await request(`/v2/orders/${orderId}/items`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ product_id: productId, quantity: 1 }),
+    });
+    expect(item.status).toBe(201);
+
+    const reference = "TS-MISMATCH-" + crypto.randomUUID().replaceAll("-", "");
+    await admin.query(
+      "INSERT INTO payment_transactions(tenant_id, order_id, reference, amount, provider, status) VALUES ($1, $2, $3, 1250.50, 'paystack', 'pending')",
+      [tenantId, orderId, reference],
+    );
+
+    const body = JSON.stringify({
+      event: "charge.success",
+      data: { reference, amount: 125049, currency: "NGN", status: "success" },
+    });
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode("integration-paystack-secret"),
+      { name: "HMAC", hash: "SHA-512" },
+      false,
+      ["sign"],
+    );
+    const signatureBytes = new Uint8Array(
+      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)),
+    );
+    const signature = Array.from(signatureBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const response = await app.request("/payments/webhook", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-paystack-signature": signature },
+      body,
+    }, env);
+
+    expect(response.status).toBe(409);
+    const state = await admin.query(
+      "SELECT pt.status AS payment_status, o.payment_status AS order_payment_status FROM payment_transactions pt JOIN orders o ON o.tenant_id=pt.tenant_id AND o.id=pt.order_id WHERE pt.tenant_id=$1 AND pt.reference=$2",
+      [tenantId, reference],
+    );
+    expect(state.rows[0]).toEqual({ payment_status: "pending", order_payment_status: "unpaid" });
+  }, 30000);
+
+  it("flags a second successful charge on one order for refund handling", async () => {
+    const productId = await createProduct("Duplicate charge product", 1);
+    const orderId = await createOrder();
+    const item = await request(`/v2/orders/${orderId}/items`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ product_id: productId, quantity: 1 }),
+    });
+    expect(item.status).toBe(201);
+
+    const firstReference = "TS-SETTLED-" + crypto.randomUUID().replaceAll("-", "");
+    const secondReference = "TS-DUPLICATE-" + crypto.randomUUID().replaceAll("-", "");
+    await admin.query(
+      "INSERT INTO payment_transactions(tenant_id, order_id, reference, amount, provider, status) VALUES ($1, $2, $3, 1250.50, 'paystack', 'success'), ($1, $2, $4, 1250.50, 'paystack', 'pending')",
+      [tenantId, orderId, firstReference, secondReference],
+    );
+    await admin.query(
+      "UPDATE orders SET payment_status='paid' WHERE tenant_id=$1 AND id=$2",
+      [tenantId, orderId],
+    );
+
+    const body = JSON.stringify({
+      event: "charge.success",
+      data: { reference: secondReference, amount: 125050, currency: "NGN", status: "success" },
+    });
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode("integration-paystack-secret"),
+      { name: "HMAC", hash: "SHA-512" },
+      false,
+      ["sign"],
+    );
+    const signatureBytes = new Uint8Array(
+      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)),
+    );
+    const signature = Array.from(signatureBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const response = await app.request("/payments/webhook", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-paystack-signature": signature },
+      body,
+    }, env);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      message: "Payment reconciled",
+      requires_refund: true,
+      reason: "duplicate_successful_payment",
+    });
   }, 30000);
 
   it("restores reserved stock and writes a cancellation movement", async () => {
