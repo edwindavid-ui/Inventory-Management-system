@@ -1474,13 +1474,12 @@ def get_orders(
     query = db.query(models.OrderModel)
 
     if status:
-        query = query.filter(
-            models.OrderModel.status == status.lower()
-        )
+        query = query.filter(models.OrderModel.status == status.lower())
 
-    orders = query.offset(skip).limit(limit).all()
-
-    return orders
+    # Stable ordering prevents rows from shifting unpredictably between pages.
+    return query.order_by(
+        models.OrderModel.id.desc()
+    ).offset(skip).limit(limit).all()
 
 @app.get("/orders/{order_id}")
 def get_order(
@@ -1492,32 +1491,33 @@ def get_order(
     ).first()
 
     if order is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Order not found"
-        )
+        raise HTTPException(status_code=404, detail="Order not found")
 
-    items = db.query(models.OrderItemModel).filter(
-        models.OrderItemModel.order_id == order_id
+    # One joined query replaces the previous per-item product lookup (N+1).
+    rows = db.query(
+        models.OrderItemModel.product_id,
+        models.ProductModel.name.label("product_name"),
+        models.OrderItemModel.unit_price,
+        models.OrderItemModel.quantity,
+    ).join(
+        models.ProductModel,
+        models.ProductModel.id == models.OrderItemModel.product_id,
+    ).filter(
+        models.OrderItemModel.order_id == order_id,
+    ).order_by(
+        models.OrderItemModel.id.asc(),
     ).all()
 
-    order_items = []
-
-    for item in items:
-        product = db.query(models.ProductModel).filter(
-            models.ProductModel.id == item.product_id
-        ).first()
-
-        if product is not None:
-            subtotal = item.unit_price * item.quantity
-
-            order_items.append({
-                "product_id": product.id,
-                "product_name": product.name,
-                "unit_price": item.unit_price,
-                "quantity": item.quantity,
-                "subtotal": subtotal
-            })
+    order_items = [
+        {
+            "product_id": row.product_id,
+            "product_name": row.product_name,
+            "unit_price": row.unit_price,
+            "quantity": row.quantity,
+            "subtotal": row.unit_price * row.quantity,
+        }
+        for row in rows
+    ]
     total_amount = sum(item["subtotal"] for item in order_items)
     return {
         "order_id": order.id,
@@ -1534,19 +1534,21 @@ def get_order(
 @app.get("/suppliers/{supplier_id}/products")
 def get_supplier_products(
     supplier_id: int,
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
     db: Session = Depends(get_db)
 ):
-    supplier = db.query(models.SupplierModel).filter(
+    supplier_exists = db.query(models.SupplierModel.id).filter(
         models.SupplierModel.id == supplier_id
     ).first()
+    if supplier_exists is None:
+        raise HTTPException(status_code=404, detail="Supplier not found")
 
-    if supplier is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Supplier not found"
-        )
-
-    return supplier.products
+    return db.query(models.ProductModel).filter(
+        models.ProductModel.supplier_id == supplier_id
+    ).order_by(
+        models.ProductModel.id.asc()
+    ).offset(skip).limit(limit).all()
 
 @app.get("/suppliers")
 def get_suppliers(
@@ -1625,21 +1627,21 @@ def delete_supplier(
 @app.get("/categories/{category_id}/products")
 def get_products_by_category(
     category_id: int,
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
     db: Session = Depends(get_db)
 ):
-    category = db.query(models.CategoryModel).filter(
+    category_exists = db.query(models.CategoryModel.id).filter(
         models.CategoryModel.id == category_id
     ).first()
-
-    if category is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Category not found"
-        )
+    if category_exists is None:
+        raise HTTPException(status_code=404, detail="Category not found")
 
     return db.query(models.ProductModel).filter(
         models.ProductModel.category_id == category_id
-    ).all()
+    ).order_by(
+        models.ProductModel.id.asc()
+    ).offset(skip).limit(limit).all()
 
 @app.patch("/products/{product_id}/stock")
 def adjust_stock(
@@ -1752,16 +1754,25 @@ def update_product(
 
 @app.get("/reports/low-stock")
 def get_low_stock_products(
-    threshold: int = 5,
+    threshold: int = Query(default=5, ge=0, le=1000000),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
     db: Session = Depends(get_db)
 ):
-    products = db.query(models.ProductModel).filter(
+    low_stock_query = db.query(models.ProductModel).filter(
         models.ProductModel.quantity <= threshold
-    ).all()
+    )
+    total = low_stock_query.count()
+    products = low_stock_query.order_by(
+        models.ProductModel.quantity.asc(),
+        models.ProductModel.id.asc(),
+    ).offset(skip).limit(limit).all()
 
     return {
         "threshold": threshold,
-        "low_stock_count": len(products),
+        "low_stock_count": total,
+        "skip": skip,
+        "limit": limit,
         "products": products
     }
 
@@ -1769,156 +1780,132 @@ def get_low_stock_products(
 def get_inventory_value(
     db: Session = Depends(get_db)
 ):
-    products = db.query(models.ProductModel).all()
-
-    total_value = sum(
-        product.quantity * product.price
-        for product in products
-    )
+    total_products, total_value = db.query(
+        func.count(models.ProductModel.id),
+        func.coalesce(func.sum(models.ProductModel.quantity * models.ProductModel.price), 0),
+    ).one()
 
     return {
-        "total_products": len(products),
-        "total_inventory_value": round(total_value, 2)
+        "total_products": int(total_products or 0),
+        "total_inventory_value": round(float(total_value or 0), 2)
     }
 
 @app.get("/reports/stock-overview")
 def get_stock_overview(
     db: Session = Depends(get_db)
 ):
-    products = db.query(models.ProductModel).all()
-
-    total_products = len(products)
-
-    total_units = sum(
-        product.quantity for product in products
-    )
-
-    out_of_stock = sum(
-        1 for product in products
-        if product.quantity == 0
-    )
-
-    available_products = sum(
-        1 for product in products
-        if product.quantity > 0
-    )
-
-    total_value = sum(
-        product.quantity * product.price
-        for product in products
-    )
+    row = db.query(
+        func.count(models.ProductModel.id),
+        func.coalesce(func.sum(models.ProductModel.quantity), 0),
+        func.count(models.ProductModel.id).filter(models.ProductModel.quantity == 0),
+        func.count(models.ProductModel.id).filter(models.ProductModel.quantity > 0),
+        func.coalesce(func.sum(models.ProductModel.quantity * models.ProductModel.price), 0),
+    ).one()
 
     return {
-        "total_products": total_products,
-        "total_units": total_units,
-        "out_of_stock_products": out_of_stock,
-        "available_products": available_products,
-        "total_inventory_value": round(total_value, 2)
+        "total_products": int(row[0] or 0),
+        "total_units": int(row[1] or 0),
+        "out_of_stock_products": int(row[2] or 0),
+        "available_products": int(row[3] or 0),
+        "total_inventory_value": round(float(row[4] or 0), 2)
     }
 
 @app.get("/reports/orders")
 def get_order_report(
     db: Session = Depends(get_db)
 ):
-    orders = db.query(models.OrderModel).all()
-
-    total_orders = len(orders)
-
-    pending = sum(1 for order in orders if order.status == "pending")
-    processing = sum(1 for order in orders if order.status == "processing")
-    shipped = sum(1 for order in orders if order.status == "shipped")
-    delivered = sum(1 for order in orders if order.status == "delivered")
-    cancelled = sum(1 for order in orders if order.status == "cancelled")
+    counts = dict(db.query(
+        models.OrderModel.status,
+        func.count(models.OrderModel.id),
+    ).group_by(models.OrderModel.status).all())
 
     return {
-        "total_orders": total_orders,
-        "pending_orders": pending,
-        "processing_orders": processing,
-        "shipped_orders": shipped,
-        "delivered_orders": delivered,
-        "cancelled_orders": cancelled
+        "total_orders": sum(counts.values()),
+        "pending_orders": int(counts.get("pending", 0)),
+        "processing_orders": int(counts.get("processing", 0)),
+        "shipped_orders": int(counts.get("shipped", 0)),
+        "delivered_orders": int(counts.get("delivered", 0)),
+        "cancelled_orders": int(counts.get("cancelled", 0))
     }
 
 @app.get("/reports/revenue")
 def get_revenue_report(
     db: Session = Depends(get_db)
 ):
-    delivered_orders = db.query(models.OrderModel).filter(
-        models.OrderModel.status == "delivered"
-    ).all()
-
-    total_units_sold = 0
-    total_revenue = 0
-
-    for order in delivered_orders:
-        items = db.query(models.OrderItemModel).filter(
-            models.OrderItemModel.order_id == order.id
-        ).all()
-
-        for item in items:
-            total_units_sold += item.quantity
-            total_revenue += item.unit_price * item.quantity
+    delivered_orders, total_units_sold, total_revenue = db.query(
+        func.count(func.distinct(models.OrderModel.id)),
+        func.coalesce(func.sum(models.OrderItemModel.quantity), 0),
+        func.coalesce(func.sum(models.OrderItemModel.quantity * models.OrderItemModel.unit_price), 0),
+    ).outerjoin(
+        models.OrderItemModel,
+        models.OrderItemModel.order_id == models.OrderModel.id,
+    ).filter(
+        models.OrderModel.status == "delivered",
+    ).one()
 
     return {
-        "delivered_orders": len(delivered_orders),
-        "total_units_sold": total_units_sold,
-        "total_revenue": round(total_revenue, 2)
+        "delivered_orders": int(delivered_orders or 0),
+        "total_units_sold": int(total_units_sold or 0),
+        "total_revenue": round(float(total_revenue or 0), 2)
     }
 
 @app.get("/customers/{customer_id}/orders")
 def get_customer_orders(
     customer_id: int,
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=10, ge=1, le=100),
     db: Session = Depends(get_db)
 ):
     orders = db.query(models.OrderModel).filter(
         models.OrderModel.customer_id == customer_id
-).all()
-    
+    ).order_by(
+        models.OrderModel.id.desc()
+    ).offset(skip).limit(limit).all()
+
     if not orders:
-        raise HTTPException(
-            status_code=404,
-            detail="No orders found for this customer"
-        )
+        raise HTTPException(status_code=404, detail="No orders found for this customer")
 
-    customer_orders = []
+    order_ids = [order.id for order in orders]
+    # Fetch all page items and product names in one joined query, not 2 queries per order/item.
+    rows = db.query(
+        models.OrderItemModel.order_id,
+        models.OrderItemModel.product_id,
+        models.ProductModel.name.label("product_name"),
+        models.OrderItemModel.quantity,
+        models.OrderItemModel.unit_price,
+    ).join(
+        models.ProductModel,
+        models.ProductModel.id == models.OrderItemModel.product_id,
+    ).filter(
+        models.OrderItemModel.order_id.in_(order_ids),
+    ).order_by(
+        models.OrderItemModel.order_id.asc(),
+        models.OrderItemModel.id.asc(),
+    ).all()
 
-    for order in orders:
-        items = db.query(models.OrderItemModel).filter(
-            models.OrderItemModel.order_id == order.id
-        ).all()
+    items_by_order = {order_id: [] for order_id in order_ids}
+    for row in rows:
+        subtotal = row.unit_price * row.quantity
+        items_by_order[row.order_id].append({
+            "product_id": row.product_id,
+            "product_name": row.product_name,
+            "quantity": row.quantity,
+            "unit_price": row.unit_price,
+            "subtotal": subtotal,
+        })
 
-        order_items = []
-
-        for item in items:
-            product = db.query(models.ProductModel).filter(
-                models.ProductModel.id == item.product_id
-            ).first()
-
-            if product is not None:
-                subtotal = item.unit_price * item.quantity
-
-                order_items.append({
-                    "product_id": product.id,
-                    "product_name": product.name,
-                    "quantity": item.quantity,
-                    "unit_price": item.unit_price,
-                    "subtotal": subtotal
-                })
-
-        total_amount = sum(
-            item["subtotal"] for item in order_items
-        )
-
-        customer_orders.append({
+    return [
+        {
             "order_id": order.id,
             "customer_name": order.customer_name,
             "customer_email": order.customer_email,
             "status": order.status,
-            "items": order_items,
-            "total_amount": round(total_amount, 2)
-        })
-
-    return customer_orders
+            "payment_status": order.payment_status,
+            "items": items_by_order[order.id],
+            "total_amount": round(sum(item["subtotal"] for item in items_by_order[order.id]), 2),
+        }
+        for order in orders
+    ]
 
 @app.get("/customers/{customer_id}")
 def get_customer(
