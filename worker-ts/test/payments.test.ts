@@ -1,7 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { database } from "../src/db";
+import { amountToKobo } from "../src/payments";
 vi.mock("../src/db", () => ({ database: vi.fn() }));
 import app from "../src/index";
+
+describe("exact naira-to-kobo conversion", () => {
+  it.each([
+    ["250000.00", 25000000],
+    ["0.01", 1],
+    ["0.1", 10],
+    ["12.5", 1250],
+    [250000, 25000000],
+  ])("converts %s without floating-point rounding", (value, expected) => {
+    expect(amountToKobo(value)).toBe(expected);
+  });
+
+  it.each(["0", "0.00", "-1.00", "1.001", "1e3", "NaN", "Infinity", "90071992547410.00"])(
+    "rejects invalid or unsafe amount %s",
+    (value) => expect(amountToKobo(value)).toBeNull(),
+  );
+});
 
 const env = {
   APP_ENV: "test",
