@@ -147,7 +147,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE || secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACC_ID }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACC_ID || vars.CLOUDFLARE_ACCOUNT_ID || '83946311aa3e1ba65ef83603c1adafc4' }}
       JWT_SECRET_KEY: ${{ secrets.JWT_TOKEN || secrets.JWT_SECRET_KEY || secrets.JWT_SECRET_TOKEN }}
       LEGACY_TENANT_CLAIM_SECRET: ${{ secrets.LEGACY_TENANT_CLAIM_SECRET }}
       PAYSTACK_SECRET_KEY: ${{ secrets.PAYSTACK_SECRET_KEY }}
@@ -169,7 +169,7 @@ jobs:
           echo "JWT token resolved: $jwt_present"
           if [[ "$token_present" != true || "$account_present" != true || "$jwt_present" != true ]]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Staging deployment skipped because one or more required repository Actions secrets did not resolve. Expected names: CLOUDFLARE, CLOUDFLARE_ACCOUNT_ID, JWT_TOKEN (legacy aliases remain supported)."
+            echo "::notice::Staging deployment skipped because a required credential did not resolve. Cloudflare account ID also has a non-secret account-level fallback; accepted JWT secret names include JWT_TOKEN, JWT_SECRET_KEY, and JWT_SECRET_TOKEN."
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
