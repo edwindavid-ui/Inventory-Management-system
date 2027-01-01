@@ -23,7 +23,7 @@ Base prefix: `/v2` for authenticated business routes. Public authentication rout
 | DELETE | `/v2/auth/members/{membership_id}` | Owner/admin | Deactivate a member and revoke their refresh sessions |
 | GET/POST | `/v2/products` | Bearer | List/create products |
 | GET/POST | `/v2/categories` | Bearer | List/create categories |
-| GET/POST | `/v2/customers` | Bearer | List/create customers |\n| GET/POST | `/v2/orders` | Bearer | List/create orders; list supports bounded `skip`, `limit`, and `status` |\n| GET | `/v2/orders/{order_id}` | Bearer | Order details, items, total and payment status |\n| POST | `/v2/orders/{order_id}/items` | Bearer | Add an item, atomically reserve stock and write a stock-movement record |
+| GET/POST | `/v2/customers` | Bearer | List/create customers |\n| GET/POST | `/v2/orders` | Bearer | List/create orders; list supports bounded `skip`, `limit`, and `status` |\n| GET | `/v2/orders/{order_id}` | Bearer | Order details, items, total and payment status |\n| POST | `/v2/orders/{order_id}/items` | Bearer | Add an item, atomically reserve stock and write a stock-movement record |\n| PATCH | `/v2/orders/{order_id}/items/{item_id}` | Bearer | Change item quantity and adjust reserved stock atomically |\n| PATCH | `/v2/orders/{order_id}/status` | Bearer | Apply guarded fulfilment/cancellation transitions; cancellation restores reserved stock |
 
 Registration request:
 ```json
@@ -55,7 +55,7 @@ The Worker has a Cloudflare Rate Limiting binding configured for 10 authenticati
 
 Member management is tenant-scoped. Owners can appoint admins; admins cannot appoint or manage other admins. Owner memberships cannot be changed or deactivated through these endpoints. A member role change or deactivation revokes that member's refresh sessions.
 
-**Not yet implemented in the TypeScript Worker:** legacy-business claim, email verification/password reset, order-item update/cancellation workflows, Paystack, manual stock adjustments, analytics, Redis caching, and global/shared rate limiting. These remain separate milestones; do not wire a frontend to them until they exist and pass integration tests.
+**Not yet implemented in the TypeScript Worker:** legacy-business claim, email verification/password reset, Paystack, manual stock adjustments, analytics, Redis caching, and global/shared rate limiting. These remain separate milestones; do not wire a frontend to them until they exist and pass integration tests.
 
 ## Base URL and transport
 
