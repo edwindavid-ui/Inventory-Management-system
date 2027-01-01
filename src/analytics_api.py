@@ -5,7 +5,7 @@ from statistics import mean, stdev
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func
+from sqlalchemy import func, literal_column
 from sqlalchemy.orm import Session
 
 import models
@@ -186,7 +186,7 @@ def sales_history(
             models.PaymentTransactionModel.status == "success",
             models.PaymentTransactionModel.created_at >= start,
             models.PaymentTransactionModel.created_at <= now,
-        ).group_by(bucket_start).order_by(bucket_start.asc()).all()
+        ).group_by(literal_column("1")).order_by(literal_column("1")).all()
         results = [
             {
                 "period_start": row.period_start.date().isoformat(),
