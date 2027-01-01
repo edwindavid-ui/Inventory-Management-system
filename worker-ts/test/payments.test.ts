@@ -59,7 +59,8 @@ describe("Paystack webhook secret rotation", () => {
     const body = JSON.stringify({ event: "charge.failed", data: { reference: "PAY-ROTATE-001" } });
     const signature = await sign(body, "previous-webhook-secret");
     const rotatedEnv = {
-      ...env,
+      APP_ENV: "test",
+      HYPERDRIVE: { connectionString: "postgresql://invalid:invalid@localhost/test" },
       PAYSTACK_WEBHOOK_SECRET: "current-webhook-secret",
       PAYSTACK_WEBHOOK_SECRET_PREVIOUS: "previous-webhook-secret",
     } as never;
@@ -77,7 +78,8 @@ describe("Paystack webhook secret rotation", () => {
     const body = JSON.stringify({ event: "charge.failed", data: { reference: "PAY-ROTATE-002" } });
     const signature = await sign(body, "retired-webhook-secret");
     const rotatedEnv = {
-      ...env,
+      APP_ENV: "test",
+      HYPERDRIVE: { connectionString: "postgresql://invalid:invalid@localhost/test" },
       PAYSTACK_WEBHOOK_SECRET: "current-webhook-secret",
       PAYSTACK_WEBHOOK_SECRET_PREVIOUS: "previous-webhook-secret",
     } as never;
