@@ -1,7 +1,48 @@
 """Cloudflare Python Worker entrypoint for the existing FastAPI application."""
 import os
+from contextlib import asynccontextmanager
 
 from workers import asgi, env
+
+# Cloudflare Python Workers run on Pyodide/WebAssembly. Python's threading
+# module is not functional there, so FastAPI's default thread-pool dispatch for
+# synchronous endpoints/dependencies can fail with an unhandled Worker error.
+# Keep the existing synchronous SQLAlchemy application working by executing
+# those callables inline in the isolate. This is deliberately Worker-only.
+# It avoids unsupported thread creation; it does NOT provide parallelism.
+import fastapi.dependencies.utils as _fastapi_dependencies
+import fastapi.routing as _fastapi_routing
+
+
+async def _run_sync_inline(function, *args, **kwargs):
+    return function(*args, **kwargs)
+
+
+@asynccontextmanager
+async def _contextmanager_inline(context_manager):
+    """Run sync generator dependencies without AnyIO's unsupported thread pool."""
+    try:
+        value = context_manager.__enter__()
+    except BaseException:
+        raise
+    try:
+        yield value
+    except BaseException as exc:
+        if not context_manager.__exit__(type(exc), exc, exc.__traceback__):
+            raise
+    else:
+        context_manager.__exit__(None, None, None)
+
+
+async def _run_endpoint_function_inline(*, dependant, values, is_coroutine):
+    if is_coroutine:
+        return await dependant.call(**values)
+    return dependant.call(**values)
+
+
+_fastapi_routing.run_endpoint_function = _run_endpoint_function_inline
+_fastapi_dependencies.run_in_threadpool = _run_sync_inline
+_fastapi_dependencies.contextmanager_in_threadpool = _contextmanager_inline
 
 # Cloudflare exposes vars and secrets on the Worker env binding, not through
 # os.environ. Mirror only the application settings before importing FastAPI,
@@ -27,12 +68,16 @@ for _key in _APPLICATION_ENV_KEYS:
         os.environ[_key] = str(_value)
 
 from database import configure_hyperdrive
-from maiin import app
+import maiin as _maiin
 from request_telemetry import RequestTelemetryASGIMiddleware
+
+# maiin imports run_in_threadpool directly; replace that reference too.
+_maiin.run_in_threadpool = _run_sync_inline
+app = _maiin.app
 
 
 class HyperdriveASGIMiddleware:
-    """Initialize Hyperdrive and pass a per-isolate lock to DB-aware middleware."""
+    """Initialize Hyperdrive for each DB-aware request."""
 
     def __init__(self, application):
         self.application = application
@@ -43,8 +88,6 @@ class HyperdriveASGIMiddleware:
             binding = getattr(worker_env, "HYPERDRIVE", None) if worker_env is not None else None
 
             # Readiness is a short asyncpg/Hyperdrive probe, not an ORM request.
-            # Keep it independent of the synchronous SQLAlchemy lock so health
-            # checks can run concurrently without blocking tenant API traffic.
             if scope.get("path") == "/ready":
                 if binding is None:
                     from starlette.responses import PlainTextResponse
@@ -55,8 +98,6 @@ class HyperdriveASGIMiddleware:
                 await self.application(scope, receive, send)
                 return
 
-            # SQLAlchemy remains synchronous and is serialized for Cloudflare's
-            # Python Worker runtime. RLS and tenant-scoped ORM behavior are unchanged.
             try:
                 configure_hyperdrive(binding)
             except Exception:
@@ -69,11 +110,9 @@ class HyperdriveASGIMiddleware:
                 await response(scope, receive, send)
                 return
 
-            # Each request creates and closes its own SQLAlchemy Session.
-            # NullPool delegates connection pooling to Hyperdrive, so requests
-            # do not share DB connections or ORM state. Do not hold an isolate-
-            # wide asyncio lock across ASGI response streaming: a cancelled or
-            # incomplete response can leave later requests waiting indefinitely.
+            # Sync ORM calls now run inline because Pyodide does not provide
+            # functional Python threads. Keep each request's Session isolated;
+            # do not add global locks or share Session/connection state.
             await self.application(scope, receive, send)
             return
 
