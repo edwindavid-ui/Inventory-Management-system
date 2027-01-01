@@ -3,6 +3,7 @@ import { cors } from "hono/cors";
 import type { AppVariables, Env } from "./env";
 import { database } from "./db";
 import { loadActiveIdentity } from "./security";
+import { listProducts, createProduct, listCategories, createCategory, listCustomers, createCustomer } from "./inventory";
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
@@ -55,6 +56,13 @@ app.use("/v2/*", async (c, next) => {
   }
   await next();
 });
+
+app.get("/v2/products", listProducts);
+app.post("/v2/products", createProduct);
+app.get("/v2/categories", listCategories);
+app.post("/v2/categories", createCategory);
+app.get("/v2/customers", listCustomers);
+app.post("/v2/customers", createCustomer);
 
 app.get("/v2/me", (c) => {
   const identity = c.get("identity");
