@@ -126,7 +126,7 @@ jobs:
 
           access_token=$(python -c 'import json; print(json.load(open("/tmp/login.json"))["access_token"])')
           test -n "$access_token"
-          curl --silent --show-error --fail -H "Authorization: Bearer $access_token" http://127.0.0.1:8787/products >/tmp/products.json
+          curl --silent --show-error --fail -H "Authorization: Bearer $access_token" http://127.0.0.1:8787/products >/tmp/products.json || { cat /tmp/products.json; cat worker-dev.log; exit 1; }
           python -c 'import json; json.load(open("/tmp/products.json"))'
 
       - name: Preserve Worker build output for inspection
