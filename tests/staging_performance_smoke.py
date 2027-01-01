@@ -98,6 +98,7 @@ def ensure_representative_staging_data(token):
     # budget, and each synchronous ORM write incurs a Hyperdrive round trip.
     # Twenty representative products are enough to exercise pagination and
     # analytics without making the benchmark itself exhaust Worker resources.
+    for index in range(1, 21):
         name = f"Staging Performance Product {index:03d}"
         if name in product_by_name:
             continue
