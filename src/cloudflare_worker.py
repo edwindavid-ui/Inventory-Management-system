@@ -35,7 +35,7 @@ _database_operation_lock = asyncio.Lock()
 
 
 class HyperdriveASGIMiddleware:
-    """Initialize Hyperdrive and serialize sync SQLAlchemy work per isolate."""
+    """Initialize Hyperdrive and pass a per-isolate lock to DB-aware middleware."""
 
     def __init__(self, application):
         self.application = application
@@ -45,31 +45,29 @@ class HyperdriveASGIMiddleware:
             worker_env = scope.get("env")
             binding = getattr(worker_env, "HYPERDRIVE", None) if worker_env is not None else None
 
-            # The readiness probe uses asyncpg directly, so it can safely run
-            # concurrently without the synchronous SQLAlchemy lock.
+            # Readiness uses asyncpg directly and does not use SQLAlchemy.
             if scope.get("path") == "/ready":
                 scope["hyperdrive"] = binding
                 await self.application(scope, receive, send)
                 return
 
-            # Lock initialization as well as database use. Without this, two
-            # simultaneous first requests in a cold isolate could both observe
-            # an unconfigured engine and race while binding SessionLocal.
-            # Python Workers use async socket bridging for synchronous DB drivers.
-            async with _database_operation_lock:
-                try:
-                    configure_hyperdrive(binding)
-                except Exception:
-                    from starlette.responses import PlainTextResponse
+            # Initialization is quick and happens before request dispatch. The
+            # application acquires this lock only around synchronous SQLAlchemy
+            # work, not around rate limiting, unrelated awaits or response send.
+            try:
+                configure_hyperdrive(binding)
+            except Exception:
+                from starlette.responses import PlainTextResponse
 
-                    response = PlainTextResponse(
-                        "Database binding is not configured",
-                        status_code=503,
-                    )
-                    await response(scope, receive, send)
-                    return
+                response = PlainTextResponse(
+                    "Database binding is not configured",
+                    status_code=503,
+                )
+                await response(scope, receive, send)
+                return
 
-                await self.application(scope, receive, send)
+            scope["db_operation_lock"] = _database_operation_lock
+            await self.application(scope, receive, send)
             return
 
         await self.application(scope, receive, send)
