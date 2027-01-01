@@ -22,19 +22,24 @@ Sensitive connection fields were deliberately excluded from the inspection.
 - Hyperdrive SQL caching: disabled
 
 The endpoint resolves to the isolated rehearsal branch, not the production
-(default) branch.
+(default) branch. The TypeScript Worker's Wrangler configuration references
+this Hyperdrive binding, but the TypeScript Worker itself is not yet deployed.
 
-## Verified with the actual application database role
+## Latest verification with the actual application database role
 
-A read-only query was run against the same Neon endpoint using
+A fresh read-only query was run against the isolated Neon staging branch using
 `inventory_app`. PostgreSQL reported:
 
+- Current role: `inventory_app`
 - `rolsuper = false`
 - `rolbypassrls = false`
+- Alembic revision: `20270101_0006`
+- With no tenant context, visible products, orders, and payment transactions
+  were all zero.
 
-The following tenant-owned tables had both row-level security enabled and
-`FORCE ROW LEVEL SECURITY` enabled, with policies bound to the
-transaction-local `app.current_tenant_id` setting:
+The following tenant-owned tables were previously verified to have both
+row-level security and `FORCE ROW LEVEL SECURITY` enabled, with policies
+bound to the transaction-local `app.current_tenant_id` setting:
 
 - categories
 - customers
@@ -45,18 +50,9 @@ transaction-local `app.current_tenant_id` setting:
 - stock_movements
 - suppliers
 
-Visibility checks through `inventory_app` returned:
-
-| Context | Products | Customers | Orders | Payments |
-| --- | ---: | ---: | ---: | ---: |
-| No tenant context | 0 | 0 | 0 | 0 |
-| Tenant 1 | 5 | 4 | 4 | 3 |
-| Tenant 2 | 0 | 0 | 0 | 0 |
-
-This verifies default-deny behavior when the tenant context is absent and
-tenant-scoped visibility for the existing staging data. Tenant 2 currently has
-no seeded records, so a populated two-tenant cross-read/write test remains
-necessary.
+Earlier tenant-context checks showed tenant-scoped visibility for the seeded
+staging records. Tenant 2 currently has no seeded records, so a populated
+two-tenant cross-read/write test remains necessary.
 
 ## Migration history reconciliation
 
@@ -72,20 +68,21 @@ guarded check confirmed all of the following:
 
 Only after those checks, the staging branch's `alembic_version` record was
 advanced to `20270101_0006`; no application rows or index definitions were
-changed. A subsequent connection as `inventory_app` confirmed revision
-`20270101_0006`, the index's presence, and `rolsuper OR rolbypassrls = false`.
+changed. The latest read-only query as `inventory_app` reconfirmed revision
+`20270101_0006` and confirmed the role does not bypass RLS.
 
 The production/default branch was not touched.
 
-## TypeScript route-to-PostgreSQL integration now in CI
+## TypeScript route-to-PostgreSQL integration in CI
 
-The Backend CI workflow now runs `worker-ts/test/postgres.integration.test.ts`
-after applying all Alembic migrations (including revision `20270101_0006`)
-and granting a restricted `inventory_app_ci` role.
+The Backend CI workflow runs
+`worker-ts/test/postgres.integration.test.ts` after applying all Alembic
+migrations (including revision `20270101_0006`) and granting a restricted
+`inventory_app_ci` role.
 
-The route integration suite has passed against the CI PostgreSQL 16 service
-(8 integration tests). It executes the actual Hono route handlers through the
-PostgreSQL driver and verifies:
+On commit `2bc99ec5a9cf01354ada59773436f5e3f4966735`, the suite passed all
+9 tests against the CI PostgreSQL 16 service. It executes the actual Hono
+route handlers through the PostgreSQL driver and verifies:
 
 - Product creation and its opening-stock ledger entry.
 - Cross-tenant product reads return 404; foreign-tenant category/customer
@@ -99,24 +96,36 @@ PostgreSQL driver and verifies:
 - A signed webhook with the wrong amount leaves the payment pending and order
   unpaid.
 - A second successful charge is flagged for refund handling.
+- Concurrent payment confirmation is serialized against order cancellation
+  and order-item edits; the order/payment state and stock remain consistent.
 
 This is real route-to-PostgreSQL integration, not a mocked database test.
 It is still a Node.js test process using the same route modules and
-`node-postgres` adapter; it is not yet a request served by Wrangler inside the
-Cloudflare Workers runtime or a request against the Neon staging endpoint.
+`node-postgres` adapter; it is not yet a request served by Wrangler inside
+the Cloudflare Workers runtime or a request against the Neon staging endpoint.
 
-## What this does not prove
+## Cloudflare runtime inventory
 
-- The TypeScript Worker has not yet been run over HTTP in Wrangler against the
-  Neon staging branch.
-- The TypeScript Worker has not been deployed to Cloudflare staging.
-- Neon staging's Alembic version remains `20261231_0005`; the pending-payment
-  index exists there but migration revision `20270101_0006` is not yet recorded.
-- The deployed Python Worker is a separate runtime and does not establish
-  TypeScript Worker deployment or readiness.
-- No production deployment or production database mutation was performed.
+A read-only Cloudflare API inventory confirmed that
+`inventory-management-api-v2-staging` does not yet exist as a deployed
+Worker. The deployed `inventory-management-api` is a separate Python Worker;
+its staging settings reference the same Hyperdrive configuration, but that
+does not validate the TypeScript Worker runtime.
 
-The next integration milestone is to run the TypeScript Worker in a local
-Cloudflare runtime against the isolated Neon staging branch, then verify
-readiness, registration/authentication, and the same inventory/order flows
-through HTTP.
+The TypeScript Worker dry-run build passed in CI and reported the intended
+Hyperdrive and rate-limit bindings. A dry-run is not a deployment or an HTTP
+runtime test. No TypeScript Worker deployment was performed.
+
+## What remains
+
+- Obtain explicit approval to create/deploy the separate TypeScript staging
+  Worker, which will expose a staging workers.dev endpoint.
+- Run the TypeScript Worker inside Cloudflare against the isolated Neon
+  staging branch and verify `/health` and `/ready`.
+- Verify authentication, tenant isolation, and inventory/order/payment flows
+  through actual HTTP requests.
+- Measure response latency and concurrency under representative load.
+- Seed a second tenant on the isolated staging branch for populated
+  cross-tenant verification.
+
+No production deployment or production database mutation was performed.
