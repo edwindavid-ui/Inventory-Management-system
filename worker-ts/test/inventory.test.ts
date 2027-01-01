@@ -18,7 +18,7 @@ vi.mock("../src/security", () => ({
 
 import app from "../src/index";
 
-async function request(input: string, init: RequestInit = {}) {
+async function request(input: string, init: RequestInit = {}, _bindings?: unknown) {
   const headers = new Headers(init.headers);
   headers.set("Authorization", "Bearer test-token");
   return app.request(input, { ...init, headers }, env);
