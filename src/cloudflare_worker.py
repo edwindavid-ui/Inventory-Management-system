@@ -72,8 +72,14 @@ class HyperdriveASGIMiddleware:
                 await response(scope, receive, send)
                 return
 
-            scope["db_operation_lock"] = _database_operation_lock
-            await self.application(scope, receive, send)
+            # Synchronous SQLAlchemy/Hyperdrive operations are not safe to run
+            # concurrently inside a Python Worker isolate. Serialize the full
+            # ASGI request lifetime (including response completion), not only
+            # call_next() in BaseHTTPMiddleware: call_next returns a streaming
+            # response before its body is fully sent, which otherwise releases
+            # the lock too early and allows overlapping ORM work.
+            async with _database_operation_lock:
+                await self.application(scope, receive, send)
             return
 
         await self.application(scope, receive, send)
