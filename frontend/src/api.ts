@@ -25,9 +25,14 @@ productImages:()=>request<{images:Record<string,string>;expires_in:number}>("/v2
 uploadProductImage:async(id:number,file:File)=>{
  if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size<=0||file.size>5*1024*1024)throw new ApiError("Choose a JPEG, PNG or WebP image up to 5 MB.",422);
  const upload=await request<{upload_url:string;headers:Record<string,string>;}>(`/v2/products/${id}/image/upload-url`,json("POST",{content_type:file.type,file_size:file.size}));
- const response=await fetch(upload.upload_url,{method:"PUT",headers:upload.headers,body:file});
- if(!response.ok)throw new ApiError("The image could not be uploaded to private storage.",response.status);
- await request(`/v2/products/${id}/image/complete`,{method:"POST"});
+ try{
+  const response=await fetch(upload.upload_url,{method:"PUT",headers:upload.headers,body:file});
+  if(!response.ok)throw new ApiError("The image could not be uploaded to private storage.",response.status);
+  await request(`/v2/products/${id}/image/complete`,{method:"POST"});
+ }catch(error){
+  await request(`/v2/products/${id}/image`,{method:"DELETE"}).catch(()=>undefined);
+  throw error;
+ }
 },
 deleteProductImage:(id:number)=>request(`/v2/products/${id}/image`,{method:"DELETE"}),updateProduct:(id:number,b:Partial<Pick<Product,"name"|"price"|"category_id"|"supplier_id">>)=>request<Product>(`/v2/products/${id}`,json("PATCH",b)),deleteProduct:(id:number)=>request(`/v2/products/${id}`,{method:"DELETE"}),adjustStock:(id:number,quantity_change:number)=>request(`/v2/products/${id}/stock`,json("PATCH",{quantity_change})),
 categories:()=>request<Category[]>("/v2/categories"),createCategory:(name:string)=>request<Category>("/v2/categories",json("POST",{name})),deleteCategory:(id:number)=>request(`/v2/categories/${id}`,{method:"DELETE"}),
