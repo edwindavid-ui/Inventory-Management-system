@@ -145,7 +145,7 @@ describe("Paystack current webhook signing secret", () => {
         "x-paystack-signature": legacy,
       },
       body,
-    }, { ...rotatedEnv, PAYSTACK_SECRET_KEY: "test-paystack-api-secret" } as never);
+    }, { ...(rotatedEnv as Record<string, unknown>), PAYSTACK_SECRET_KEY: "test-paystack-api-secret" } as never);
     expect(response.status).toBe(401);
   });
 });
