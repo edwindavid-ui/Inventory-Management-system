@@ -7,7 +7,7 @@ let accessToken: string | null = null;
 let refreshInFlight: Promise<boolean> | null = null;
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number) {
+  constructor(message: string, public status: number, public payload?: unknown) {
     super(message);
     this.name = "ApiError";
   }
@@ -52,7 +52,7 @@ async function parseResponse<T>(response: Response): Promise<T> {
     const detail = payload && typeof payload === "object" && "detail" in payload
       ? String((payload as { detail: unknown }).detail)
       : `Request failed (${response.status})`;
-    throw new ApiError(detail, response.status);
+    throw new ApiError(detail, response.status, payload);
   }
   return payload as T;
 }
