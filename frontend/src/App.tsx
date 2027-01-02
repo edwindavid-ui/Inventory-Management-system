@@ -1,260 +1,102 @@
-import { useCallback, useEffect, useState } from "react";
-import type { FormEvent } from "react";
-import { api, clearSession, hasSessionHint, login, logout, register, restoreSession, ApiError } from "./api";
-import type { Dashboard, Identity, Order, Product } from "./types";
+import { useCallback,useEffect,useState } from "react";
+import type { FormEvent,ReactNode } from "react";
+import { api,ApiError,clearSession,hasSessionHint,login,logout,register,restoreSession } from "./api";
+import type { Category,Customer,Dashboard,Identity,Order,OrderDetail,Product,Supplier } from "./types";
 
-type View = "overview" | "inventory" | "orders" | "order-detail";
-type AuthMode = "login" | "register";
-
-const money = (value: number | string) => new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(Number(value || 0));
-const initials = (email: string) => email.split("@")[0].slice(0, 2).toUpperCase();
-const slugFromBusinessName = (name: string) => name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 180).replace(/-+$/g, "");
-
-function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void }) {
-  const [mode, setMode] = useState<AuthMode>("login");
-  const [businessName, setBusinessName] = useState("");
-  const [businessSlug, setBusinessSlug] = useState("");
-  const [slugEdited, setSlugEdited] = useState(false);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault(); setBusy(true); setError("");
-    try {
-      if (mode === "register") {
-        await register({ business_name: businessName, business_slug: businessSlug, email, password });
-      } else {
-        await login({ email, password, business_slug: businessSlug });
-      }
-      onAuthenticated();
-    } catch (err) { setError(err instanceof Error ? err.message : "Unable to authenticate."); }
-    finally { setBusy(false); }
-  };
-
-  return <main className="auth-layout">
-    <section className="auth-story">
-      <div className="brand brand-light"><span className="brand-mark">I</span><span>ISKORA</span></div>
-      <div className="story-copy">
-        <span className="eyebrow">INVENTORY, MADE CLEAR</span>
-        <h1>Your business,<br /><em>in good order.</em></h1>
-        <p>One calm workspace for your stock, sales, customers and the decisions that move your business forward.</p>
-      </div>
-      <div className="story-foot"><span>Built for the way businesses work.</span><span>01 / 03</span></div>
-    </section>
-    <section className="auth-panel">
-      <div className="auth-card">
-        <div className="mobile-brand brand"><span className="brand-mark">I</span><span>ISKORA</span></div>
-        <div className="auth-heading"><span className="eyebrow">{mode === "login" ? "WELCOME BACK" : "GET STARTED"}</span><h2>{mode === "login" ? "Sign in to your workspace" : "Create your workspace"}</h2><p>{mode === "login" ? "Enter your business details to continue." : "Set up your business and owner account."}</p></div>
-        <form onSubmit={submit} className="form-stack">
-          {mode === "register" && <label>Business name<input required minLength={2} maxLength={160} value={businessName} onChange={e => { const value = e.target.value; setBusinessName(value); if (!slugEdited) setBusinessSlug(slugFromBusinessName(value)); }} placeholder="e.g. Acme Stores" autoComplete="organization" /></label>}
-          <label>{mode === "register" ? "Choose your workspace address" : "Workspace address"}<input required minLength={3} maxLength={180} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" value={businessSlug} onChange={e => { setBusinessSlug(e.target.value.toLowerCase()); setSlugEdited(true); }} placeholder={mode === "register" ? "acme-stores" : "your-workspace"} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="workspace-address-hint" /><small className="field-hint" id="workspace-address-hint">{mode === "register" ? "We’ll suggest an address from your business name. You can edit it before creating your workspace." : "Enter the same workspace address you chose when you registered."}</small></label>
-          <label>Email address<input required type="email" maxLength={255} value={email} onChange={e => setEmail(e.target.value)} placeholder="you@business.com" autoComplete="email" /></label>
-          <label>Password<input required type="password" minLength={mode === "register" ? 12 : 1} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === "register" ? "At least 12 characters" : "Your password"} autoComplete={mode === "register" ? "new-password" : "current-password"} /></label>
-          {error && <div className="form-error" role="alert">{error}</div>}
-          <button className="button button-primary button-wide" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create business account"}<span>↗</span></button>
-        </form>
-        <p className="auth-switch">{mode === "login" ? "New to ISKORA?" : "Already have a workspace?"} <button onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); }}>{mode === "login" ? "Create an account" : "Sign in instead"}</button></p>
-        <p className="auth-legal">By continuing, you agree to use this workspace responsibly and keep your account credentials private.</p>
-      </div>
-    </section>
-  </main>;
+type View="overview"|"inventory"|"customers"|"suppliers"|"orders"|"analytics";
+const money=(v:number|string|undefined)=>new Intl.NumberFormat("en-NG",{style:"currency",currency:"NGN",maximumFractionDigits:0}).format(Number(v||0));
+const initials=(email:string)=>email.split("@")[0].slice(0,2).toUpperCase();
+const slug=(name:string)=>name.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,180).replace(/-+$/g,"");
+function ErrorNotice({children}:{children:ReactNode}){return <div className="notice error" role="alert">{children}</div>}
+function Empty({title,detail,action}:{title:string;detail:string;action?:ReactNode}){return <div className="empty"><strong>{title}</strong><p>{detail}</p>{action}</div>}
+function Button({children,onClick,kind="secondary",disabled=false,type="button"}:{children:ReactNode;onClick?:()=>void;kind?:"primary"|"secondary"|"danger"|"quiet";disabled?:boolean;type?:"button"|"submit"}){return <button type={type} className={`btn ${kind}`} onClick={onClick} disabled={disabled}>{children}</button>}
+function Field({label,children}:{label:string;children:ReactNode}){return <label className="field"><span>{label}</span>{children}</label>}
+function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){return <div className="modal-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><section className="modal" role="dialog" aria-modal="true" aria-label={title}><header className="modal-head"><h2>{title}</h2><button className="close" onClick={onClose} aria-label="Close">×</button></header>{children}</section></div>}
+function Auth({done}:{done:()=>void}){
+ const[mode,setMode]=useState<"login"|"register">("login"),[name,setName]=useState(""),[businessSlug,setBusinessSlug]=useState(""),[slugEdited,setSlugEdited]=useState(false),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ async function submit(e:FormEvent){e.preventDefault();setBusy(true);setError("");try{if(mode==="register")await register({business_name:name,business_slug:businessSlug,email,password});else await login({email,business_slug:businessSlug,password});done();}catch(x){setError(x instanceof Error?x.message:"Unable to sign in.");}finally{setBusy(false);}}
+ return <main className="auth"><section className="auth-copy"><div className="brand"><span className="brand-symbol">I</span>ISKORA</div><div><span className="kicker">INVENTORY AND OPERATIONS</span><h1>Know what you have.<br/><em>Run what comes next.</em></h1><p>One clear place to manage products, customers, suppliers, orders and cash flow.</p></div><small>BUSINESS OPERATIONS, WITHOUT THE NOISE.</small></section><section className="auth-form-wrap"><form className="auth-form" onSubmit={submit}><span className="kicker">{mode==="login"?"YOUR WORKSPACE":"GET STARTED"}</span><h2>{mode==="login"?"Sign in":"Create your workspace"}</h2><p>{mode==="login"?"Continue to your business records.":"Set up your business and owner account."}</p>{mode==="register"&&<Field label="Business name"><input required minLength={2} maxLength={160} value={name} onChange={e=>{setName(e.target.value);if(!slugEdited)setBusinessSlug(slug(e.target.value));}} placeholder="e.g. Acme Stores"/></Field>}<Field label="Workspace address"><input required minLength={3} maxLength={180} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" value={businessSlug} onChange={e=>{setBusinessSlug(e.target.value.toLowerCase());setSlugEdited(true);}} placeholder="your-business" autoCapitalize="none"/><small>{mode==="register"?"Suggested from your business name. You can change it.":"Enter the address chosen when the workspace was created."}</small></Field><Field label="Email address"><input required type="email" maxLength={255} autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@business.com"/></Field><Field label="Password"><input required type="password" minLength={mode==="register"?12:1} maxLength={128} autoComplete={mode==="register"?"new-password":"current-password"} value={password} onChange={e=>setPassword(e.target.value)} placeholder={mode==="register"?"At least 12 characters":"Your password"}/></Field>{error&&<ErrorNotice>{error}</ErrorNotice>}<Button kind="primary" type="submit" disabled={busy}>{busy?"Please wait…":mode==="login"?"Sign in":"Create business account"}</Button><p className="switch">{mode==="login"?"New to ISKORA?":"Already have a workspace?"} <button type="button" onClick={()=>{setMode(mode==="login"?"register":"login");setError("");}}>{mode==="login"?"Create account":"Sign in"}</button></p></form></section></main>;
 }
-
-function AppShell({ identity, onLogout }: { identity: Identity; onLogout: () => void }) {
-  const [view, setView] = useState<View>("overview");
-  const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
-  const [dashboard, setDashboard] = useState<Dashboard | null>(null);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const load = useCallback(async () => {
-    setLoading(true); setError("");
-    try {
-      const results = await Promise.allSettled([api.dashboard(), api.products(), api.orders()]);
-      const authFailure = results.find(result => result.status === "rejected" && result.reason instanceof ApiError && result.reason.status === 401);
-      if (authFailure) { onLogout(); return; }
-
-      const [metrics, productRows, orderRows] = results;
-      if (metrics.status === "fulfilled") setDashboard(metrics.value);
-      if (productRows.status === "fulfilled") setProducts(productRows.value);
-      if (orderRows.status === "fulfilled") setOrders(orderRows.value);
-
-      const failedSections = results.flatMap((result, index) => result.status === "rejected" ? [["dashboard", "inventory", "orders"][index]] : []);
-      setError(failedSections.length ? `Some workspace data could not be loaded: ${failedSections.join(", ")}. Other available sections remain usable.` : "");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to load business data.");
-    } finally { setLoading(false); }
-  }, [onLogout]);
-  useEffect(() => { void load(); }, [load]);
-
-  const title = view === "overview" ? "Overview" : view === "inventory" ? "Inventory" : view === "orders" ? "Orders" : `Order #${selectedOrderId ?? ""}`;
-  return <div className="app-frame">
-    <aside className="sidebar">
-      <div className="brand"><span className="brand-mark">I</span><span>ISKORA</span></div>
-      <div className="workspace-chip"><span className="workspace-avatar">{identity.user.email.slice(0,1).toUpperCase()}</span><span><strong>My workspace</strong><small>{identity.user.email}</small></span><span className="chevron">⌄</span></div>
-      <span className="nav-caption">WORKSPACE</span>
-      <nav className="main-nav" aria-label="Main navigation">
-        <button className={view === "overview" ? "nav-item active" : "nav-item"} onClick={() => setView("overview")}><span className="nav-icon">◫</span>Overview</button>
-        <button className={view === "inventory" ? "nav-item active" : "nav-item"} onClick={() => setView("inventory")}><span className="nav-icon">▦</span>Inventory</button>
-        <button className={view === "orders" ? "nav-item active" : "nav-item"} onClick={() => setView("orders")}><span className="nav-icon">⇄</span>Orders</button>
-        <button className="nav-item disabled" disabled title="Coming in the next frontend milestone"><span className="nav-icon">♙</span>Customers <span className="nav-soon">SOON</span></button>
-        <button className="nav-item disabled" disabled title="Coming in the next frontend milestone"><span className="nav-icon">⌁</span>Analytics <span className="nav-soon">SOON</span></button>
-      </nav>
-      <div className="sidebar-bottom"><div className="help-card"><span className="help-dot" /><strong>Your workspace is ready</strong><p>Your business data is private to your workspace.</p></div><button className="profile-row" onClick={onLogout}><span className="profile-avatar">{initials(identity.user.email)}</span><span><strong>{identity.user.email}</strong><small>{identity.role} · Sign out</small></span><span className="profile-more">↗</span></button></div>
-    </aside>
-    <main className="main-area">
-      <header className="topbar"><div><span className="breadcrumb">Workspace <b>/</b> {title}</span><h1>{title}</h1></div><div className="top-actions"><span className="live-status"><i />Workspace connected</span><button className="icon-button" onClick={() => void load()} aria-label="Refresh data" title="Refresh">↻</button><span className="top-avatar">{initials(identity.user.email)}</span></div></header>
-      <div className="content-area">
-        {error && <div className="notice-error" role="alert">{error}<button onClick={() => void load()}>Retry</button></div>}
-        {loading ? <div className="loading-grid"><div className="skeleton hero-skeleton" /><div className="skeleton" /><div className="skeleton" /><div className="skeleton" /></div> : <>
-          {view === "overview" && <Overview dashboard={dashboard} products={products} orders={orders} onInventory={() => setView("inventory")} />}
-          {view === "inventory" && <Inventory products={products} />}
-          {view === "orders" && <Orders orders={orders} onSelect={(id) => { setSelectedOrderId(id); setView("order-detail"); }} />}
-          {view === "order-detail" && selectedOrderId !== null && <OrderDetail orderId={selectedOrderId} onBack={() => setView("orders")} />}
-        </>}
-      </div>
-    </main>
-  </div>;
+function AppShell({identity,onLogout}:{identity:Identity;onLogout:()=>void}){
+ const[view,setView]=useState<View>("overview"),[dashboard,setDashboard]=useState<Dashboard|null>(null),[products,setProducts]=useState<Product[]>([]),[orders,setOrders]=useState<Order[]>([]),[customers,setCustomers]=useState<Customer[]>([]),[suppliers,setSuppliers]=useState<Supplier[]>([]),[categories,setCategories]=useState<Category[]>([]),[selectedOrder,setSelectedOrder]=useState<number|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
+ const canWrite=["owner","admin","manager"].includes(identity.role),canDelete=["owner","admin"].includes(identity.role);
+ const reload=useCallback(async()=>{setLoading(true);setError("");const results=await Promise.allSettled([api.dashboard(),api.products(),api.orders(),api.customers(),api.suppliers(),api.categories()]);if(results.some(x=>x.status==="rejected"&&x.reason instanceof ApiError&&x.reason.status===401)){onLogout();return;}const setters=[setDashboard,setProducts,setOrders,setCustomers,setSuppliers,setCategories];const names=["overview metrics","products","orders","customers","suppliers","categories"];const failures:string[]=[];results.forEach((r,i)=>{if(r.status==="fulfilled")setters[i](r.value as never);else failures.push(names[i]);});setError(failures.length?`Could not load: ${failures.join(", ")}. Use refresh to retry.`:"");setLoading(false);},[onLogout]);
+ useEffect(()=>{void reload();},[reload]);
+ const title=({overview:"Overview",inventory:"Inventory",customers:"Customers",suppliers:"Suppliers",orders:"Orders",analytics:"Analytics"} as const)[view];
+ async function done(message:string){setNotice(message);await reload();}
+ const nav:[View,string][]=[["overview","Overview"],["inventory","Inventory"],["customers","Customers"],["suppliers","Suppliers"],["orders","Orders"],["analytics","Analytics"]];
+ return <div className="shell"><aside className="sidebar"><div className="brand"><span className="brand-symbol">I</span>ISKORA</div><div className="workspace-id"><span className="avatar">{initials(identity.user.email)}</span><span><b>My workspace</b><small>{identity.user.email}</small></span></div><span className="nav-label">WORKSPACE</span><nav>{nav.map(([key,label],i)=><button key={key} className={view===key?"nav-link selected":"nav-link"} onClick={()=>{setView(key);setError("");setNotice("");}}><span className="nav-index">0{i+1}</span>{label}</button>)}</nav><div className="sidebar-bottom"><div className="tenant-note"><span className="live-dot"/>Private business workspace</div><button className="account" onClick={()=>void logout().finally(onLogout)}><span className="avatar small">{initials(identity.user.email)}</span><span><b>{identity.user.email}</b><small>{identity.role} · Sign out</small></span><span className="signout">↗</span></button></div></aside><main className="main"><header className="topbar"><div><span className="crumb">WORKSPACE / {title.toUpperCase()}</span><h1>{title}</h1></div><div className="top-actions"><span className="role-chip">{identity.role}</span><Button onClick={()=>void reload()}>Refresh data ↻</Button></div></header><div className="page">{error&&<ErrorNotice>{error}</ErrorNotice>}{notice&&<div className="notice success" role="status">{notice}<button onClick={()=>setNotice("")}>Dismiss</button></div>}{loading&&<div className="loading-line">Refreshing workspace records…</div>}
+ {view==="overview"&&<Overview dashboard={dashboard} products={products} orders={orders} customers={customers} onNavigate={setView}/>}
+ {view==="inventory"&&<Inventory products={products} categories={categories} suppliers={suppliers} canWrite={canWrite} canDelete={canDelete} onChanged={done}/>}
+ {view==="customers"&&<Customers customers={customers} canWrite={canWrite} canDelete={canDelete} onChanged={done}/>}
+ {view==="suppliers"&&<Suppliers suppliers={suppliers} canWrite={canWrite} canDelete={canDelete} onChanged={done}/>}
+ {view==="orders"&&<Orders orders={orders} customers={customers} products={products} canWrite={canWrite} onChanged={done} onSelect={id=>setSelectedOrder(id)}/>}
+ {view==="analytics"&&<Analytics/>}
+ </div>{selectedOrder!==null&&<OrderDrawer orderId={selectedOrder} products={products} canWrite={canWrite} onClose={()=>setSelectedOrder(null)} onChanged={async m=>{await done(m);}}/>}</main></div>;
 }
-
-function Overview({ dashboard, products, orders, onInventory }: { dashboard: Dashboard | null; products: Product[]; orders: Order[]; onInventory: () => void }) {
-  return <>
-    <div className="welcome-row"><div className="welcome-copy"><span className="eyebrow">YOUR BUSINESS AT A GLANCE</span><h2>A clearer view of what’s moving.</h2><p>Here’s what’s happening across your workspace today.</p><button className="button button-secondary welcome-action" onClick={onInventory}>View inventory <span>↗</span></button></div><div className="stockroom-scene" aria-hidden="true"><div className="scene-glow" /><div className="scene-orbit scene-orbit-one" /><div className="scene-orbit scene-orbit-two" /><div className="scene-cube scene-cube-back" /><div className="scene-cube scene-cube-front"><span /></div><div className="scene-base" /></div></div>
-    <section className="metric-grid">
-      <Metric label="Today's revenue" value={money(dashboard?.today.revenue ?? 0)} note="Successful payments only" icon="↗" />
-      <Metric label="Products in catalogue" value={String(dashboard?.inventory.product_count ?? 0)} note="Across your inventory" icon="▦" />
-      <Metric label="Inventory valuation" value={money(dashboard?.inventory.inventory_valuation_at_current_sale_prices ?? 0)} note="At current selling prices" icon="◈" />
-      <Metric label="Customers" value={String(dashboard?.customers.total ?? 0)} note="Registered customers" icon="♙" />
-    </section>
-    <div className="section-grid">
-      <section className="panel inventory-panel"><div className="panel-heading"><div><span className="eyebrow">STOCK HEALTH</span><h3>Inventory to watch</h3></div><span className="panel-tag">{(dashboard?.inventory.low_stock_count ?? 0) + (dashboard?.inventory.out_of_stock_count ?? 0)} need attention</span></div>
-        <div className="stock-summary"><div><span className="stock-number">{dashboard?.inventory.low_stock_count ?? 0}</span><span>Low stock</span></div><div><span className="stock-number">{dashboard?.inventory.out_of_stock_count ?? 0}</span><span>Out of stock</span></div><div><span className="stock-number">{dashboard?.orders.outstanding_payment_orders ?? 0}</span><span>Awaiting payment</span></div></div>
-        <div className="panel-divider" /><div className="panel-heading compact"><h4>Recently added products</h4><button className="text-button" onClick={onInventory}>See all ↗</button></div>
-        <ProductRows products={products.slice(0,5)} />
-      </section>
-      <section className="panel orders-panel"><div className="panel-heading"><div><span className="eyebrow">SALES ACTIVITY</span><h3>Recent orders</h3></div><span className="subtle-count">{orders.length} shown</span></div><OrderRows orders={orders.slice(0,6)} /></section>
-    </div>
-  </>;
+function PageHead({eyebrow,title,detail,action}:{eyebrow:string;title:string;detail:string;action?:ReactNode}){return <div className="page-head"><div><span className="kicker">{eyebrow}</span><h2>{title}</h2><p>{detail}</p></div>{action}</div>}
+function Metric({label,value,note}:{label:string;value:string;note:string}){return <article className="metric"><span>{label}</span><strong>{value}</strong><small>{note}</small></article>}
+function Overview({dashboard,products,orders,customers,onNavigate}:{dashboard:Dashboard|null;products:Product[];orders:Order[];customers:Customer[];onNavigate:(v:View)=>void}){
+ return <><div className="overview-intro"><div><span className="kicker">BUSINESS SNAPSHOT</span><h2>Everything in its place.</h2><p>Operational numbers from your business records. Updated when you refresh.</p></div><div className="intro-date">{dashboard?.as_of?new Date(dashboard.as_of).toLocaleDateString("en-NG",{day:"numeric",month:"short",year:"numeric"}):"Live workspace"}</div></div><div className="metrics"><Metric label="Today's collected revenue" value={money(dashboard?.today.revenue)} note={`${dashboard?.today.successful_payment_transactions??0} successful transactions`}/><Metric label="Products" value={String(dashboard?.inventory.product_count??products.length)} note="In your catalogue"/><Metric label="Inventory value" value={money(dashboard?.inventory.inventory_valuation_at_current_sale_prices)} note="At current selling prices"/><Metric label="Customers" value={String(dashboard?.customers.total??customers.length)} note="Business contacts"/></div><div className="overview-grid"><section className="card"><div className="card-head"><div><span className="kicker">STOCK CONTROL</span><h3>Inventory health</h3></div><Button onClick={()=>onNavigate("inventory")}>Manage inventory</Button></div><div className="health-row"><div><strong>{dashboard?.inventory.low_stock_count??0}</strong><span>Low stock</span></div><div><strong>{dashboard?.inventory.out_of_stock_count??0}</strong><span>Out of stock</span></div><div><strong>{dashboard?.orders.outstanding_payment_orders??0}</strong><span>Awaiting payment</span></div></div><div className="divider"/><h4>Recently added products</h4>{products.slice(0,5).map(p=><div className="list-row" key={p.id}><span><b>{p.name}</b><small>Product #{p.id}</small></span><b>{p.quantity} units</b></div>)}{!products.length&&<Empty title="No products yet" detail="Add your first product to start tracking stock." action={<Button kind="primary" onClick={()=>onNavigate("inventory")}>Add a product</Button>}/>}</section><section className="card"><div className="card-head"><div><span className="kicker">ORDER ACTIVITY</span><h3>Recent orders</h3></div><Button onClick={()=>onNavigate("orders")}>View all</Button></div>{orders.slice(0,7).map(o=><button className="list-row clickable" key={o.id} onClick={()=>onNavigate("orders")}><span><b>Order #{o.id}</b><small>{o.customer_name}</small></span><span className={`pill ${o.payment_status==="paid"?"good":"waiting"}`}>{o.payment_status}</span></button>)}{!orders.length&&<Empty title="No orders yet" detail="Create an order when you are ready to reserve stock."/>}</section></div></>;
 }
-function Metric({ label, value, note, icon }: { label: string; value: string; note: string; icon: string }) {
-  return <article className="metric-card"><div className="metric-top"><span>{label}</span><span className="metric-icon">{icon}</span></div><strong>{value}</strong><small>{note}</small></article>;
+function Inventory({products,categories,suppliers,canWrite,canDelete,onChanged}:{products:Product[];categories:Category[];suppliers:Supplier[];canWrite:boolean;canDelete:boolean;onChanged:(m:string)=>Promise<void>}){
+ const[modal,setModal]=useState<"product"|"category"|"edit"|"stock"|null>(null),[target,setTarget]=useState<Product|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError("");const f=new FormData(e.currentTarget);try{
+ if(modal==="category"){await api.createCategory(String(f.get("name")));await onChanged("Category created.");}
+ if(modal==="product"){await api.createProduct({name:String(f.get("name")),quantity:Number(f.get("quantity")),price:Number(f.get("price")),category_id:Number(f.get("category_id")),supplier_id:f.get("supplier_id")?Number(f.get("supplier_id")):null});await onChanged("Product created and opening stock recorded.");}
+ if(modal==="edit"&&target){await api.updateProduct(target.id,{name:String(f.get("name")),price:Number(f.get("price")),category_id:Number(f.get("category_id")),supplier_id:f.get("supplier_id")?Number(f.get("supplier_id")):null});await onChanged("Product details updated.");}
+ if(modal==="stock"&&target){await api.adjustStock(target.id,Number(f.get("quantity_change")));await onChanged("Stock adjusted and movement recorded.");}
+ setModal(null);setTarget(null);
+ }catch(x){setError(x instanceof Error?x.message:"Unable to save changes.");}finally{setBusy(false);}}
+ async function remove(p:Product){if(!confirm(`Delete ${p.name}? Products with stock movements or order history cannot be deleted.`))return;try{await api.deleteProduct(p.id);await onChanged("Product deleted.");}catch(x){setError(x instanceof Error?x.message:"Unable to delete product.");}}
+ return <><PageHead eyebrow="PRODUCT CATALOGUE" title="Inventory" detail="Create products, maintain selling prices and categories, and reconcile stock movements." action={canWrite?<div className="head-actions"><Button onClick={()=>setModal("category")}>Add category</Button><Button kind="primary" onClick={()=>setModal("product")}>+ Add product</Button></div>:null}/>{error&&<ErrorNotice>{error}</ErrorNotice>}<div className="table-card"><div className="table-top"><div><b>Products</b><small>{products.length} records loaded</small></div><span className="muted">Stock changes are recorded in the movement ledger.</span></div>{!products.length?<Empty title="Your catalogue is empty" detail="Create a category first, then add your first product with its opening quantity." action={canWrite&&<Button kind="primary" onClick={()=>setModal("category")}>Create category</Button>}/>:<div className="table-wrap"><table><thead><tr><th>PRODUCT</th><th>CATEGORY</th><th>SUPPLIER</th><th>ON HAND</th><th>SELLING PRICE</th><th>STATUS</th>{canWrite&&<th>ACTIONS</th>}</tr></thead><tbody>{products.map(p=><tr key={p.id}><td><b>{p.name}</b><small className="subline">SKU / #{p.id}</small></td><td>{categories.find(c=>c.id===p.category_id)?.name??`#${p.category_id}`}</td><td>{suppliers.find(s=>s.id===p.supplier_id)?.name??"—"}</td><td>{p.quantity}</td><td>{money(p.price)}</td><td><span className={`pill ${p.quantity===0?"bad":p.quantity<=5?"waiting":"good"}`}>{p.quantity===0?"Out of stock":p.quantity<=5?"Low stock":"In stock"}</span></td>{canWrite&&<td><div className="row-actions"><button onClick={()=>{setTarget(p);setModal("stock");}}>Adjust stock</button><button onClick={()=>{setTarget(p);setModal("edit");}}>Edit</button>{canDelete&&<button className="danger-text" onClick={()=>void remove(p)}>Delete</button>}</div></td>}</tr>)}</tbody></table></div>}</div>
+ {modal&&<Modal title={modal==="product"?"Add product":modal==="edit"?"Edit product":modal==="stock"?"Adjust stock": "Create category"} onClose={()=>{setModal(null);setError("");}}><form className="form-grid" onSubmit={submit}>
+ {modal==="category"&&<Field label="Category name"><input name="name" required minLength={2} maxLength={100}/></Field>}
+ {(modal==="product"||modal==="edit")&&<><Field label="Product name"><input name="name" required minLength={2} maxLength={100} defaultValue={target?.name}/></Field><Field label="Selling price (NGN)"><input name="price" type="number" min="0.01" step="0.01" required defaultValue={target?Number(target.price):""}/></Field><Field label="Category"><select name="category_id" required defaultValue={target?.category_id??""}><option value="" disabled>Select category</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></Field><Field label="Supplier (optional)"><select name="supplier_id" defaultValue={target?.supplier_id??""}><option value="">No supplier</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>{modal==="product"&&<Field label="Opening quantity"><input name="quantity" type="number" min="0" step="1" required defaultValue="0"/></Field>}</>}
+ {modal==="stock"&&<><p className="form-note">Current stock: <b>{target?.quantity}</b>. Enter a positive number to add stock or a negative number to remove it. Stock cannot fall below zero.</p><Field label="Quantity change"><input name="quantity_change" type="number" step="1" min="-1000" max="1000" required placeholder="e.g. 12 or -3"/></Field></>}
+ {error&&<ErrorNotice>{error}</ErrorNotice>}<div className="modal-actions"><Button onClick={()=>setModal(null)}>Cancel</Button><Button type="submit" kind="primary" disabled={busy}>{busy?"Saving…":"Save changes"}</Button></div></form></Modal>}</>;
 }
-function ProductRows({ products }: { products: Product[] }) {
-  if (!products.length) return <div className="empty-state">Your products will appear here once they’re added.</div>;
-  return <div className="product-list">{products.map(p => <div className="product-row" key={p.id}><span className="product-symbol">{p.name.slice(0,1).toUpperCase()}</span><span className="row-main"><strong>{p.name}</strong><small>Product #{p.id}</small></span><span className={p.quantity <= 0 ? "stock-pill danger" : p.quantity <= 5 ? "stock-pill warning" : "stock-pill"}>{p.quantity} in stock</span><strong className="row-price">{money(p.price)}</strong></div>)}</div>;
+function Customers({customers,canWrite,canDelete,onChanged}:{customers:Customer[];canWrite:boolean;canDelete:boolean;onChanged:(m:string)=>Promise<void>}){
+ const[editing,setEditing]=useState<Customer|null>(null),[creating,setCreating]=useState(false),[history,setHistory]=useState<{customer:Customer;orders:OrderDetail[]}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ async function save(e:FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError("");const f=new FormData(e.currentTarget);const body={full_name:String(f.get("full_name")),email:String(f.get("email")),phone:String(f.get("phone"))||null,address:String(f.get("address"))||null};try{if(editing)await api.updateCustomer(editing.id,body);else await api.createCustomer(body);setEditing(null);setCreating(false);await onChanged(editing?"Customer updated.":"Customer added.");}catch(x){setError(x instanceof Error?x.message:"Unable to save customer.");}finally{setBusy(false);}}
+ async function remove(c:Customer){if(!confirm(`Delete customer ${c.full_name}? Customers with order history cannot be deleted.`))return;try{await api.deleteCustomer(c.id);await onChanged("Customer deleted.");}catch(x){setError(x instanceof Error?x.message:"Unable to delete customer.");}}
+ async function showHistory(c:Customer){setError("");try{setHistory({customer:c,orders:await api.customerOrders(c.id)});}catch(x){setError(x instanceof Error?x.message:"Unable to load customer order history.");}}
+ return <><PageHead eyebrow="CUSTOMER RECORDS" title="Customers" detail="Maintain customer contact details and see their order history." action={canWrite&&<Button kind="primary" onClick={()=>setCreating(true)}>+ Add customer</Button>}/>{error&&<ErrorNotice>{error}</ErrorNotice>}<div className="table-card"><div className="table-top"><div><b>Customer directory</b><small>{customers.length} records loaded</small></div></div>{!customers.length?<Empty title="No customers yet" detail="Add a customer before creating their first order." action={canWrite&&<Button kind="primary" onClick={()=>setCreating(true)}>Add your first customer</Button>}/>:<div className="table-wrap"><table><thead><tr><th>CUSTOMER</th><th>EMAIL</th><th>PHONE</th><th>ADDRESS</th><th>RECORD</th>{canWrite&&<th>ACTIONS</th>}</tr></thead><tbody>{customers.map(c=><tr key={c.id}><td><b>{c.full_name}</b><small className="subline">Customer #{c.id}</small></td><td>{c.email}</td><td>{c.phone||"—"}</td><td>{c.address||"—"}</td><td><button className="inline-link" onClick={()=>void showHistory(c)}>Order history</button></td>{canWrite&&<td><div className="row-actions"><button onClick={()=>setEditing(c)}>Edit</button>{canDelete&&<button className="danger-text" onClick={()=>void remove(c)}>Delete</button>}</div></td>}</tr>)}</tbody></table></div>}</div>
+ {(creating||editing)&&<Modal title={editing?"Edit customer":"Add customer"} onClose={()=>{setCreating(false);setEditing(null);setError("");}}><form className="form-grid" onSubmit={save}><Field label="Full name"><input name="full_name" required minLength={2} maxLength={100} defaultValue={editing?.full_name}/></Field><Field label="Email"><input name="email" type="email" required maxLength={255} defaultValue={editing?.email}/></Field><Field label="Phone (optional)"><input name="phone" maxLength={20} defaultValue={editing?.phone??""}/></Field><Field label="Address (optional)"><textarea name="address" maxLength={255} defaultValue={editing?.address??""}/></Field>{error&&<ErrorNotice>{error}</ErrorNotice>}<div className="modal-actions"><Button onClick={()=>{setCreating(false);setEditing(null);}}>Cancel</Button><Button type="submit" kind="primary" disabled={busy}>{busy?"Saving…":"Save customer"}</Button></div></form></Modal>}
+ {history&&<Modal title={`Orders — ${history.customer.full_name}`} onClose={()=>setHistory(null)}>{history.orders.length?<div className="history-list">{history.orders.map(o=><div className="history-item" key={o.order_id}><b>Order #{o.order_id}</b><span>{money(o.total_amount)}</span><small>{o.status} · {o.payment_status} · {o.items.length} items</small></div>)}</div>:<Empty title="No order history" detail="Orders for this customer will appear here."/>}</Modal>}</>;
 }
-function OrderRows({ orders }: { orders: Order[] }) {
-  if (!orders.length) return <div className="empty-state">New orders will show up here.</div>;
-  return <div className="order-list">{orders.map(o => <div className="order-row" key={o.id}><span className="order-number">#{o.id}</span><span className="row-main"><strong>{o.customer_name}</strong><small>{o.customer_email}</small></span><span className={o.payment_status === "paid" ? "status-pill paid" : "status-pill pending"}>{o.payment_status || o.status}</span></div>)}</div>;
+function Suppliers({suppliers,canWrite,canDelete,onChanged}:{suppliers:Supplier[];canWrite:boolean;canDelete:boolean;onChanged:(m:string)=>Promise<void>}){
+ const[editing,setEditing]=useState<Supplier|null>(null),[creating,setCreating]=useState(false),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+ async function save(e:FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError("");const f=new FormData(e.currentTarget);const body={name:String(f.get("name")),email:String(f.get("email")),phone:String(f.get("phone")),address:String(f.get("address"))||null};try{if(editing)await api.updateSupplier(editing.id,body);else await api.createSupplier(body);setEditing(null);setCreating(false);await onChanged(editing?"Supplier updated.":"Supplier added.");}catch(x){setError(x instanceof Error?x.message:"Unable to save supplier.");}finally{setBusy(false);}}
+ async function remove(s:Supplier){if(!confirm(`Delete supplier ${s.name}? Suppliers linked to products cannot be deleted.`))return;try{await api.deleteSupplier(s.id);await onChanged("Supplier deleted.");}catch(x){setError(x instanceof Error?x.message:"Unable to delete supplier.");}}
+ return <><PageHead eyebrow="SUPPLY NETWORK" title="Suppliers" detail="Keep supplier contacts and product relationships up to date." action={canWrite&&<Button kind="primary" onClick={()=>setCreating(true)}>+ Add supplier</Button>}/>{error&&<ErrorNotice>{error}</ErrorNotice>}<div className="table-card">{!suppliers.length?<Empty title="No suppliers recorded" detail="Add your suppliers so products can be linked to their source." action={canWrite&&<Button kind="primary" onClick={()=>setCreating(true)}>Add supplier</Button>}/>:<div className="table-wrap"><table><thead><tr><th>SUPPLIER</th><th>EMAIL</th><th>PHONE</th><th>ADDRESS</th>{canWrite&&<th>ACTIONS</th>}</tr></thead><tbody>{suppliers.map(s=><tr key={s.id}><td><b>{s.name}</b><small className="subline">Supplier #{s.id}</small></td><td>{s.email}</td><td>{s.phone}</td><td>{s.address||"—"}</td>{canWrite&&<td><div className="row-actions"><button onClick={()=>setEditing(s)}>Edit</button>{canDelete&&<button className="danger-text" onClick={()=>void remove(s)}>Delete</button>}</div></td>}</tr>)}</tbody></table></div>}</div>{(creating||editing)&&<Modal title={editing?"Edit supplier":"Add supplier"} onClose={()=>{setCreating(false);setEditing(null);}}><form className="form-grid" onSubmit={save}><Field label="Supplier name"><input name="name" required minLength={2} maxLength={120} defaultValue={editing?.name}/></Field><Field label="Email"><input name="email" type="email" required defaultValue={editing?.email}/></Field><Field label="Phone"><input name="phone" required minLength={3} maxLength={30} defaultValue={editing?.phone}/></Field><Field label="Address (optional)"><textarea name="address" maxLength={255} defaultValue={editing?.address??""}/></Field>{error&&<ErrorNotice>{error}</ErrorNotice>}<div className="modal-actions"><Button onClick={()=>{setCreating(false);setEditing(null);}}>Cancel</Button><Button type="submit" kind="primary" disabled={busy}>{busy?"Saving…":"Save supplier"}</Button></div></form></Modal>}</>;
 }
-function Inventory({ products }: { products: Product[] }) {
-  return <section className="panel full-panel"><div className="panel-heading"><div><span className="eyebrow">PRODUCT CATALOGUE</span><h3>All products</h3></div><span className="panel-tag">{products.length} loaded</span></div>{!products.length ? <div className="empty-state">No products yet. Product creation is the next inventory milestone.</div> : <div className="table-wrap"><table><thead><tr><th>PRODUCT</th><th>PRODUCT ID</th><th>QUANTITY</th><th>SELLING PRICE</th><th>STOCK STATUS</th></tr></thead><tbody>{products.map(p => <tr key={p.id}><td><strong>{p.name}</strong></td><td>#{p.id}</td><td>{p.quantity}</td><td>{money(p.price)}</td><td><span className={p.quantity <= 0 ? "stock-pill danger" : p.quantity <= 5 ? "stock-pill warning" : "stock-pill"}>{p.quantity <= 0 ? "Out of stock" : p.quantity <= 5 ? "Low stock" : "In stock"}</span></td></tr>)}</tbody></table></div>}</section>;
+function Orders({orders,customers,products,canWrite,onChanged,onSelect}:{orders:Order[];customers:Customer[];products:Product[];canWrite:boolean;onChanged:(m:string)=>Promise<void>;onSelect:(id:number)=>void}){
+ const[creating,setCreating]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ async function create(e:FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError("");const id=Number(new FormData(e.currentTarget).get("customer_id"));try{const order=await api.createOrder(id);setCreating(false);await onChanged(`Order #${order.id} created. Open it to add products.`);onSelect(order.id);}catch(x){setError(x instanceof Error?x.message:"Unable to create order.");}finally{setBusy(false);}}
+ return <><PageHead eyebrow="SALES OPERATIONS" title="Orders" detail="Create orders, add products, reserve stock and move paid orders through fulfilment." action={canWrite&&<Button kind="primary" onClick={()=>setCreating(true)}>+ Create order</Button>}/>{error&&<ErrorNotice>{error}</ErrorNotice>}<div className="table-card">{!orders.length?<Empty title="No orders yet" detail="Create an order against an existing customer, then add products to reserve stock." action={canWrite&&customers.length>0&&<Button kind="primary" onClick={()=>setCreating(true)}>Create first order</Button>}/>:<div className="table-wrap"><table><thead><tr><th>ORDER</th><th>CUSTOMER</th><th>ORDER STATUS</th><th>PAYMENT</th><th>DETAILS</th></tr></thead><tbody>{orders.map(o=><tr key={o.id}><td><b>#{o.id}</b></td><td>{o.customer_name}<small className="subline">{o.customer_email}</small></td><td><span className={`pill ${o.status==="delivered"?"good":o.status==="cancelled"?"bad":"waiting"}`}>{o.status}</span></td><td><span className={`pill ${o.payment_status==="paid"?"good":"waiting"}`}>{o.payment_status}</span></td><td><button className="inline-link" onClick={()=>onSelect(o.id)}>Open order →</button></td></tr>)}</tbody></table></div>}</div>{creating&&<Modal title="Create order" onClose={()=>setCreating(false)}><form className="form-grid" onSubmit={create}><Field label="Customer"><select name="customer_id" required defaultValue=""><option value="" disabled>Select customer</option>{customers.map(c=><option key={c.id} value={c.id}>{c.full_name} — {c.email}</option>)}</select></Field>{!customers.length&&<ErrorNotice>Add a customer before creating an order.</ErrorNotice>}{error&&<ErrorNotice>{error}</ErrorNotice>}<div className="modal-actions"><Button onClick={()=>setCreating(false)}>Cancel</Button><Button kind="primary" type="submit" disabled={busy||!customers.length}>{busy?"Creating…":"Create order"}</Button></div></form></Modal>}</>;
 }
-function Orders({ orders, onSelect }: { orders: Order[]; onSelect: (id: number) => void }) {
-  return <section className="panel full-panel"><div className="panel-heading"><div><span className="eyebrow">ORDER MANAGEMENT</span><h3>Recent orders</h3></div><span className="panel-tag">{orders.length} loaded</span></div>{!orders.length ? <div className="empty-state">Orders will appear here when customers place them.</div> : <div className="table-wrap"><table><thead><tr><th>ORDER</th><th>CUSTOMER</th><th>ORDER STATUS</th><th>PAYMENT</th></tr></thead><tbody>{orders.map(o => <tr key={o.id}><td><button className="text-button" onClick={() => onSelect(o.id)}>#{o.id} ↗</button></td><td>{o.customer_name}<small className="table-sub">{o.customer_email}</small></td><td><span className="status-pill pending">{o.status}</span></td><td><span className={o.payment_status === "paid" ? "status-pill paid" : "status-pill pending"}>{o.payment_status}</span></td></tr>)}</tbody></table></div>}</section>;
+function OrderDrawer({orderId,products,canWrite,onClose,onChanged}:{orderId:number;products:Product[];canWrite:boolean;onClose:()=>void;onChanged:(m:string)=>Promise<void>}){
+ const[order,setOrder]=useState<OrderDetail|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
+ const load=useCallback(async()=>{setError("");try{setOrder(await api.order(orderId));}catch(x){setError(x instanceof Error?x.message:"Unable to load order.");}},[orderId]);
+ useEffect(()=>{void load();},[load]);
+ async function add(e:FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError("");const f=new FormData(e.currentTarget);try{await api.addOrderItem(orderId,Number(f.get("product_id")),Number(f.get("quantity")));await load();await onChanged("Product added to order and stock reserved.");}catch(x){setError(x instanceof Error?x.message:"Unable to add item.");}finally{setBusy(false);}}
+ async function status(next:string){setBusy(true);setError("");try{await api.updateOrderStatus(orderId,next);await load();await onChanged(`Order moved to ${next}.`);}catch(x){setError(x instanceof Error?x.message:"Status change rejected.");}finally{setBusy(false);}}
+ const next=order?.status==="pending"&&order.payment_status==="paid"&&order.items.length?["processing"]:order?.status==="pending"&&order.payment_status!=="paid"?["cancelled"]:order?.status==="processing"?["shipped"]:order?.status==="shipped"?["delivered"]:[];
+ return <div className="drawer-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><aside className="drawer"><header className="drawer-head"><div><span className="kicker">ORDER RECORD</span><h2>Order #{orderId}</h2></div><button className="close" onClick={onClose}>×</button></header>{error&&<ErrorNotice>{error}</ErrorNotice>}{message&&<div className="notice success">{message}</div>}{!order?<p>Loading order details…</p>:<><div className="drawer-summary"><div><small>Customer</small><b>{order.customer_name}</b><small>{order.customer_email}</small></div><div><small>Order total</small><strong>{money(order.total_amount)}</strong></div><div><small>Order state</small><span className="pill waiting">{order.status}</span></div><div><small>Payment</small><span className={`pill ${order.payment_status==="paid"?"good":"waiting"}`}>{order.payment_status}</span></div></div><h3>Items</h3>{order.items.length?<div className="order-items">{order.items.map((item,i)=><div className="list-row" key={item.product_id+"-"+i}><span><b>{item.product_name}</b><small>{item.quantity} × {money(item.unit_price)}</small></span><b>{money(item.subtotal)}</b></div>)}</div>:<Empty title="No items added" detail="Add a product below. Stock is reserved by the API when the item is accepted."/>}{canWrite&&order.status==="pending"&&order.payment_status==="unpaid"&&<form className="add-item" onSubmit={add}><h3>Add product</h3><Field label="Product"><select name="product_id" required defaultValue=""><option value="" disabled>Select in-stock product</option>{products.filter(p=>p.quantity>0).map(p=><option key={p.id} value={p.id}>{p.name} · {p.quantity} available</option>)}</select></Field><Field label="Quantity"><input name="quantity" type="number" min="1" max="1000" defaultValue="1" required/></Field><Button type="submit" kind="primary" disabled={busy||!products.some(p=>p.quantity>0)}>{busy?"Adding…":"Add item and reserve stock"}</Button></form>}{canWrite&&next.length>0&&<div className="fulfilment"><h3>Next allowed action</h3>{next.map(s=><Button key={s} kind={s==="cancelled"?"danger":"primary"} disabled={busy} onClick={()=>void status(s)}>{s==="cancelled"?"Cancel unpaid order":`Mark as ${s}`}</Button>)}</div>}{order.status==="pending"&&order.payment_status==="unpaid"&&order.items.length>0&&<p className="helper">Payment is not yet confirmed. Fulfilment cannot begin until the server verifies payment.</p>}</>}</aside></div>;
 }
-
-
-function OrderDetail({ orderId, onBack }: { orderId: number; onBack: () => void }) {
-  const [order, setOrder] = useState<Awaited<ReturnType<typeof api.order>> | null>(null);
-  const [authorizationUrl, setAuthorizationUrl] = useState("");
-  const [reference, setReference] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
-
-  const loadOrder = useCallback(async () => {
-    setError("");
-    try { setOrder(await api.order(orderId)); }
-    catch (err) { setError(err instanceof Error ? err.message : "Unable to load this order."); }
-  }, [orderId]);
-
-  useEffect(() => { void loadOrder(); }, [loadOrder]);
-
-  const startPayment = async () => {
-    setBusy(true); setError(""); setMessage("");
-    try {
-      const payment = await api.initializePayment(orderId);
-      setAuthorizationUrl(payment.authorization_url);
-      setReference(payment.reference);
-      setMessage("Payment initialized. Open the secure Paystack checkout, complete the test payment, then return here to verify it.");
-    } catch (err) {
-      const uncertainReference = err instanceof ApiError && err.payload && typeof err.payload === "object" && "reference" in err.payload
-        ? String((err.payload as { reference: unknown }).reference) : "";
-      if (uncertainReference) {
-        setReference(uncertainReference);
-        setMessage("The payment provider response was uncertain. Do not start another attempt; verify this reference first.");
-      }
-      setError(err instanceof Error ? err.message : "Unable to initialize payment.");
-    } finally { setBusy(false); }
-  };
-
-  const verifyPayment = async () => {
-    if (!reference) return;
-    setBusy(true); setError(""); setMessage("");
-    try {
-      const result = await api.verifyPayment(reference);
-      if (result.status === "success") {
-        await loadOrder();
-        setMessage(result.requires_refund
-          ? `Payment verified, but this order requires refund review: ${result.reason ?? "manual review"}.`
-          : "Payment verified successfully. The server has reconciled the order payment status.");
-      } else {
-        setMessage(`Payment status: ${result.status}. You can verify again after completing checkout.`);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to verify payment.");
-    } finally { setBusy(false); }
-  };
-
-  if (!order && !error) return <section className="panel full-panel"><p>Loading order…</p></section>;
-  if (!order) return <section className="panel full-panel"><div className="notice-error" role="alert">{error}</div><button className="button button-secondary" onClick={onBack}>Back to orders</button></section>;
-
-  return <section className="panel full-panel order-detail">
-    <div className="panel-heading">
-      <div><span className="eyebrow">ORDER DETAILS</span><h3>Order #{order.order_id}</h3><p className="detail-customer">{order.customer_name} · {order.customer_email}</p></div>
-      <button className="button button-secondary" onClick={onBack}>← Back to orders</button>
-    </div>
-    <div className="order-state-grid">
-      <div><small>Order status</small><strong className="status-pill pending">{order.status}</strong></div>
-      <div><small>Payment status</small><strong className={order.payment_status === "paid" ? "status-pill paid" : "status-pill pending"}>{order.payment_status}</strong></div>
-      <div><small>Order total</small><strong>{money(order.total_amount)}</strong></div>
-    </div>
-    <div className="table-wrap"><table><thead><tr><th>PRODUCT</th><th>UNIT PRICE</th><th>QUANTITY</th><th>SUBTOTAL</th></tr></thead><tbody>
-      {order.items.map((item, index) => <tr key={`${item.product_id}-${index}`}><td>{item.product_name}</td><td>{money(item.unit_price)}</td><td>{item.quantity}</td><td>{money(item.subtotal)}</td></tr>)}
-    </tbody></table></div>
-    {error && <div className="notice-error" role="alert">{error}</div>}
-    {message && <div className="payment-notice" role="status">{message}</div>}
-    {order.payment_status !== "paid" && order.status === "pending" && order.items.length > 0 && <div className="payment-actions">
-      <button className="button button-primary" disabled={busy || Boolean(authorizationUrl) || Boolean(reference)} onClick={() => void startPayment()}>{busy ? "Please wait…" : reference ? "Payment attempt awaiting verification" : "Initialize Paystack payment"}</button>
-      {authorizationUrl && <a className="button button-secondary" href={authorizationUrl} target="_blank" rel="noopener noreferrer">Open secure checkout ↗</a>}
-      {reference && <button className="button button-secondary" disabled={busy} onClick={() => void verifyPayment()}>{busy ? "Verifying…" : "I have completed payment — verify"}</button>}
-    </div>}
-    {order.payment_status === "paid" && <p className="payment-notice">This order is marked paid by the server.</p>}
-  </section>;
+function Analytics(){
+ const[data,setData]=useState<any>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[period,setPeriod]=useState("day");
+ const load=useCallback(async()=>{setLoading(true);setError("");const r=await Promise.allSettled([api.dashboard(),api.sales(period,30),api.productPerformance(),api.customerPerformance(),api.categoryPerformance(),api.recommendations(),api.depletionForecast(),api.salesForecast()]);const names=["dashboard","sales history","product performance","customer performance","category performance","recommendations","stock forecast","sales forecast"];const out:any={};r.forEach((x,i)=>{if(x.status==="fulfilled")out[names[i]]=x.value;});setData(out);const failures=r.flatMap((x,i)=>x.status==="rejected"?[names[i]]:[]);setError(failures.length?`Some reports are unavailable: ${failures.join(", ")}.`:"");setLoading(false);},[period]);
+ useEffect(()=>{void load();},[load]);
+ const sales=data?.["sales history"],customers=data?.["customer performance"]?.top_customers??[],products=data?.["product performance"]?.products??[],cats=data?.["category performance"]?.categories??[],recs=data?.recommendations?.recommendations??[],depletion=data?.["stock forecast"]?.products??[],forecast=data?.["sales forecast"];
+ return <><PageHead eyebrow="BUSINESS INTELLIGENCE" title="Analytics" detail="Reports are derived from your saved orders, successful payments and stock ledger." action={<select className="period-select" value={period} onChange={e=>setPeriod(e.target.value)}><option value="day">Daily</option><option value="week">Weekly</option><option value="month">Monthly</option><option value="year">Yearly</option></select>}/>{error&&<ErrorNotice>{error}</ErrorNotice>}{loading&&!data?<div className="loading-line">Loading reports from your business records…</div>:<><div className="metrics"><Metric label="Revenue in selected window" value={money(sales?.total_revenue)} note={`${sales?.data_points??0} reporting periods`}/><Metric label="Successful transactions today" value={String(data?.dashboard?.today.successful_payment_transactions??0)} note="Verified payment records"/><Metric label="Repeat customers in top list" value={String(data?.["customer performance"]?.repeat_customers_in_result??0)} note="At least two paid orders"/><Metric label="Low-stock products" value={String(data?.dashboard?.inventory.low_stock_count??0)} note="Threshold: 5 units"/></div><div className="overview-grid"><section className="card"><div className="card-head"><div><span className="kicker">COLLECTED REVENUE</span><h3>Sales history</h3></div></div>{sales?.results?.length?<div className="bar-chart">{sales.results.slice(-14).map((r:any)=><div className="bar-col" key={r.period_start} title={`${r.period_start}: ${money(r.revenue)}`}><div className="bar-track"><i style={{height:`${Math.max(3,100*r.revenue/Math.max(1,...sales.results.map((x:any)=>x.revenue)))}%`}}/></div><small>{r.period_start.slice(5)}</small></div>)}</div>:<Empty title="No collected sales in this window" detail="Revenue appears after a payment is verified and recorded as successful."/>}</section><section className="card"><div className="card-head"><div><span className="kicker">DEMAND INDICATORS</span><h3>Stock depletion outlook</h3></div></div>{depletion.length?depletion.slice(0,6).map((p:any)=><div className="list-row"><span><b>{p.product_name}</b><small>{p.current_stock} on hand · {p.confidence} confidence</small></span><b>{p.estimated_days_until_stockout===null?"—":`${p.estimated_days_until_stockout} days`}</b></div>):<Empty title="Not enough movement history" detail="Forecasts need recorded paid-order stock reservations. These are directional estimates, not guarantees."/>}</section><section className="card"><div className="card-head"><div><span className="kicker">CUSTOMER VALUE</span><h3>Top customers</h3></div></div>{customers.length?customers.map((c:any)=><div className="list-row"><span><b>{c.customer_name}</b><small>{c.paid_orders} paid orders · {c.customer_type==="repeat"?"Repeat":"One-time"}</small></span><b>{money(c.total_revenue)}</b></div>):<Empty title="No successful customer payments yet" detail="This report ranks customers by successful order-payment transactions."/></section><section className="card"><div className="card-head"><div><span className="kicker">PRODUCT PERFORMANCE</span><h3>Best-selling products</h3></div></div>{products.length?products.map((p:any)=><div className="list-row"><span><b>{p.product_name}</b><small>{p.units_sold} units sold</small></span><b>{money(p.gross_sales)}</b></div>):<Empty title="No paid product sales yet" detail="Product performance is based on paid order items."/></section><section className="card"><div className="card-head"><div><span className="kicker">CATEGORY PERFORMANCE</span><h3>Sales by category</h3></div></div>{cats.length?cats.map((c:any)=><div className="list-row"><span><b>{c.category_name}</b><small>{c.units_sold} units</small></span><b>{money(c.gross_sales)}</b></div>):<Empty title="No category sales yet" detail="Paid sales will be grouped by the product category."/></section><section className="card"><div className="card-head"><div><span className="kicker">ACTION LIST</span><h3>Business recommendations</h3></div></div>{recs.length?recs.map((r:any)=><div className="recommendation"><span className={`pill ${r.severity==="high"?"bad":"waiting"}`}>{r.severity}</span><b>{r.title}</b><p>{r.message}</p></div>):<Empty title="No current recommendations" detail="The API has no stock or payment issues to flag."/></section></div>{forecast&&<section className="card forecast-card"><span className="kicker">DIRECTIONAL BASELINE</span><h3>Next 7 days — sales forecast</h3>{forecast.status==="insufficient_data"?<p>{forecast.explanation}</p>:<div className="forecast-grid">{forecast.forecast?.map((f:any)=><div><small>{f.date}</small><b>{money(f.expected_revenue)}</b><span>{money(f.lower_estimate)} – {money(f.upper_estimate)}</span></div>)}</div>}<small className="disclaimer">Forecasts are simple historical baselines, not guarantees. They do not account for promotions, holidays, stockouts or business growth.</small></section>}</>}</>;
 }
-
-export default function App() {
-  const [identity, setIdentity] = useState<Identity | null>(null);
-  const [checking, setChecking] = useState(hasSessionHint());
-  const establish = useCallback(async () => {
-    try { const me = await api.me(); setIdentity(me); }
-    catch { clearSession(); setIdentity(null); }
-    finally { setChecking(false); }
-  }, []);
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      const restored = await restoreSession();
-      if (active && restored) await establish();
-      else if (active) setChecking(false);
-    })();
-    return () => { active = false; };
-  }, [establish]);
-  const signOut = useCallback(() => { void logout(); setIdentity(null); }, []);
-  if (checking) return <div className="boot-screen"><span className="brand-mark">I</span><p>Opening your workspace…</p></div>;
-  return identity ? <AppShell identity={identity} onLogout={signOut} /> : <AuthScreen onAuthenticated={() => { setChecking(true); void establish(); }} />;
+export default function App(){
+ const[identity,setIdentity]=useState<Identity|null>(null),[checking,setChecking]=useState(hasSessionHint());
+ const establish=useCallback(async()=>{try{setIdentity(await api.me());}catch{clearSession();setIdentity(null);}finally{setChecking(false);}},[]);
+ useEffect(()=>{let active=true;void(async()=>{const restored=await restoreSession();if(active&&restored)await establish();else if(active)setChecking(false);})();return()=>{active=false;};},[establish]);
+ const signOut=useCallback(()=>{void logout();setIdentity(null);},[]);
+ if(checking)return <div className="boot"><span className="brand-symbol">I</span><p>Opening your workspace…</p></div>;
+ return identity?<AppShell identity={identity} onLogout={signOut}/>:<Auth done={()=>{setChecking(true);void establish();}}/>;
 }
