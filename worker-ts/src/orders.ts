@@ -57,7 +57,7 @@ export async function listOrders(c: Ctx) {
       }
       afterId = cursor.p;
     }
-    const rows = await tenantRows<any[]>(c, (sql, tenantId) => sql`
+    const rows = await tenantRows<any>(c, (sql, tenantId) => sql`
       SELECT id, customer_id, customer_name, customer_email, status, payment_status
       FROM orders
       WHERE tenant_id = ${tenantId}
@@ -76,7 +76,7 @@ export async function listOrders(c: Ctx) {
       : null;
     return c.json({ items, next_cursor: nextCursor, has_more: hasMore });
   }
-  const rows = await tenantRows<any[]>(c, (sql, tenantId) => sql`
+  const rows = await tenantRows<any>(c, (sql, tenantId) => sql`
     SELECT id, customer_id, customer_name, customer_email, status, payment_status
     FROM orders
     WHERE tenant_id = ${tenantId}
