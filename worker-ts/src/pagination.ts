@@ -18,6 +18,12 @@ function decodeBytes(value: string): Uint8Array {
   return Uint8Array.from(binary, character => character.charCodeAt(0));
 }
 
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
+}
+
 function encode(value: string): string {
   return encodeBytes(new TextEncoder().encode(value));
 }
@@ -58,7 +64,7 @@ export async function verifyCursor(
     const valid = await crypto.subtle.verify(
       "HMAC",
       await hmacKey(secret),
-      signatureBytes,
+      toArrayBuffer(signatureBytes),
       new TextEncoder().encode(parts[0]),
     );
     if (!valid) return null;
