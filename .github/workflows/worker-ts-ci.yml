@@ -52,9 +52,9 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 83946311aa3e1ba65ef83603c1adafc4
           JWT_SECRET_KEY: ${{ secrets.STAGING_JWT_SECRET_KEY }}
-          PAYSTACK_SECRET_KEY: ${{ secrets.STAGING_PAYSTACK_SECRET_KEY }}
-          PAYSTACK_WEBHOOK_SECRET: ${{ secrets.STAGING_PAYSTACK_WEBHOOK_SECRET }}
-          PAYSTACK_WEBHOOK_SECRET_PREVIOUS: ${{ secrets.STAGING_PAYSTACK_WEBHOOK_SECRET_PREVIOUS }}
+          PAYSTACK_SECRET_KEY: ${{ secrets.STAGING_PAYSTACK_SECRET_KEY || secrets.PAYSTACK_SECRET_KEY }}
+          PAYSTACK_WEBHOOK_SECRET: ${{ secrets.STAGING_PAYSTACK_WEBHOOK_SECRET || secrets.PAYSTACK_WEBHOOK_SECRET }}
+          PAYSTACK_WEBHOOK_SECRET_PREVIOUS: ${{ secrets.STAGING_PAYSTACK_WEBHOOK_SECRET_PREVIOUS || secrets.PAYSTACK_WEBHOOK_SECRET_PREVIOUS }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo "::warning::CLOUDFLARE_API_TOKEN is not configured; staging deployment was not run."
@@ -82,7 +82,7 @@ jobs:
             printf '%s' "$PAYSTACK_WEBHOOK_SECRET_PREVIOUS" | npx wrangler secret put PAYSTACK_WEBHOOK_SECRET_PREVIOUS --config wrangler.jsonc
           fi
           if [ -z "$PAYSTACK_SECRET_KEY" ] || [ -z "$PAYSTACK_WEBHOOK_SECRET" ]; then
-            echo "::warning::Staging Paystack secrets are incomplete; payment initialization and webhook verification cannot be fully tested until STAGING_PAYSTACK_SECRET_KEY and STAGING_PAYSTACK_WEBHOOK_SECRET are configured."
+            echo "::warning::Staging Paystack secrets are incomplete; configure either STAGING_PAYSTACK_SECRET_KEY / STAGING_PAYSTACK_WEBHOOK_SECRET or PAYSTACK_SECRET_KEY / PAYSTACK_WEBHOOK_SECRET in GitHub Actions."
           fi
           npm run deploy
           echo "deployed=true" >> "$GITHUB_OUTPUT"
