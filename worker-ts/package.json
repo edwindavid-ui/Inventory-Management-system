@@ -12,9 +12,9 @@
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.2",
+    "argon2-wasm-edge": "1.0.23",
     "hono": "^4.7.2",
     "jose": "^6.0.11",
-    "hash-wasm": "^4.12.0",
     "zod": "^4.6.7",
     "pg": "^8.16.3"
   },
