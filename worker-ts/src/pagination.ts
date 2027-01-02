@@ -6,18 +6,24 @@ export type CursorPayload = {
   p: number | { created_at: string; id: number };
 };
 
-function encode(value: string): string {
-  const bytes = new TextEncoder().encode(value);
+function encodeBytes(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
-function decode(value: string): string {
+function decodeBytes(value: string): Uint8Array {
   const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
   const binary = atob(base64 + "=".repeat((4 - base64.length % 4) % 4));
-  const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
-  return new TextDecoder().decode(bytes);
+  return Uint8Array.from(binary, character => character.charCodeAt(0));
+}
+
+function encode(value: string): string {
+  return encodeBytes(new TextEncoder().encode(value));
+}
+
+function decode(value: string): string {
+  return new TextDecoder().decode(decodeBytes(value));
 }
 
 async function hmacKey(secret: string): Promise<CryptoKey> {
@@ -37,7 +43,7 @@ export async function signCursor(secret: string, payload: CursorPayload): Promis
     await hmacKey(secret),
     new TextEncoder().encode(encoded),
   );
-  return encoded + "." + encode(String.fromCharCode(...new Uint8Array(signature)));
+  return encoded + "." + encodeBytes(new Uint8Array(signature));
 }
 
 export async function verifyCursor(
@@ -48,7 +54,7 @@ export async function verifyCursor(
   try {
     const parts = token.split(".");
     if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
-    const signatureBytes = Uint8Array.from(decode(parts[1]), character => character.charCodeAt(0));
+    const signatureBytes = decodeBytes(parts[1]);
     const valid = await crypto.subtle.verify(
       "HMAC",
       await hmacKey(secret),
