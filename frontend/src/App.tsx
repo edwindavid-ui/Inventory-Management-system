@@ -1,6 +1,6 @@
 import { lazy,Suspense,useCallback,useEffect,useRef,useState } from "react";
 import type { FormEvent,ReactNode } from "react";
-import { api,ApiError,clearSession,hasSessionHint,login,logout,register,restoreSession } from "./api";
+import { api,ApiError,clearSession,hasSessionHint,logout,restoreSession } from "./api";
 import RevenueChart from "./components/RevenueChart";
 import AuthExperience from "./components/AuthExperience";
 import "./auth-experience.css";
@@ -10,7 +10,6 @@ type View="overview"|"inventory"|"customers"|"suppliers"|"orders"|"analytics";
 const InventoryScene=lazy(()=>import("./components/InventoryScene"));
 const money=(v:number|string|undefined)=>new Intl.NumberFormat("en-NG",{style:"currency",currency:"NGN",maximumFractionDigits:0}).format(Number(v||0));
 const initials=(email:string)=>email.split("@")[0].slice(0,2).toUpperCase();
-const slug=(name:string)=>name.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,180).replace(/-+$/g,"");
 function ErrorNotice({children}:{children:ReactNode}){return <div className="notice error" role="alert">{children}</div>}
 function Empty({title,detail,action}:{title:string;detail:string;action?:ReactNode}){return <div className="empty"><strong>{title}</strong><p>{detail}</p>{action}</div>}
 function Button({children,onClick,kind="secondary",disabled=false,type="button"}:{children:ReactNode;onClick?:()=>void;kind?:"primary"|"secondary"|"danger"|"quiet";disabled?:boolean;type?:"button"|"submit"}){return <button type={type} className={`btn ${kind}`} onClick={()=>{if(kind==="primary"&&"vibrate" in navigator)navigator.vibrate(8);onClick?.();}} disabled={disabled}>{children}</button>}
