@@ -49,16 +49,15 @@ export default function AuthExperience({ done }: { done: () => void }) {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const validLength = password.length >= 12;
   const progress = Math.min(100, password.length / 12 * 100);
 
   function switchMode(next: Mode) {
-    setMode(next); setError(""); setNotice(""); setPassword("");
+    setMode(next); setError(""); setPassword("");
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError(""); setNotice("");
+    event.preventDefault(); setBusy(true); setError("");
     try {
       if (mode === "login") {
         await login({ email, business_slug: businessSlug, password });
@@ -98,14 +97,11 @@ export default function AuthExperience({ done }: { done: () => void }) {
         {mode === "register" && <label className="auth-v2-field"><span>Business name</span><input required minLength={2} maxLength={160} autoComplete="organization" value={name} onChange={e => { setName(e.target.value); if (!slugEdited) setBusinessSlug(slugify(e.target.value)); }} placeholder="e.g. Acme Stores"/></label>}
         {(mode === "login" || mode === "register") && <label className="auth-v2-field"><span>Workspace address</span><input required minLength={3} maxLength={180} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={businessSlug} onChange={e => { setBusinessSlug(e.target.value.toLowerCase()); setSlugEdited(true); }} placeholder="your-business"/><small>{mode === "register" ? "Your unique workspace address." : "The address chosen when your workspace was created."}</small></label>}
         <label className="auth-v2-field"><span>Email address</span><input required type="email" maxLength={255} autoComplete="email" autoCapitalize="none" autoCorrect="off" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@business.com"/></label>
-        {<>
-          <label className="auth-v2-field"><span>Password</span><span className="auth-v2-password-wrap"><input required type={showPassword ? "text" : "password"} minLength={mode === "login" ? 1 : 12} maxLength={128} autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === "login" ? "Enter your password" : "At least 12 characters"}/><button className="auth-v2-eye" type="button" onClick={() => setShowPassword(v => !v)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword}><EyeIcon visible={showPassword}/></button></span>
+        <label className="auth-v2-field"><span>Password</span><span className="auth-v2-password-wrap"><input required type={showPassword ? "text" : "password"} minLength={mode === "login" ? 1 : 12} maxLength={128} autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === "login" ? "Enter your password" : "At least 12 characters"}/><button className="auth-v2-eye" type="button" onClick={() => setShowPassword(v => !v)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword}><EyeIcon visible={showPassword}/></button></span>
             <span className="auth-v2-password-meter" role="progressbar" aria-label="Password length" aria-valuemin={0} aria-valuemax={12} aria-valuenow={Math.min(12, password.length)}><i style={{width: progress + "%"}} className={validLength ? "is-valid" : ""}/></span>
             <small className="auth-v2-meter-copy"><span>{validLength ? "Password length requirement met" : "12 characters required"}</span><b className={validLength ? "is-valid" : ""}>{Math.min(password.length, 12)} / 12</b></small>
           </label>
-        </>}
-                {error && <div className="auth-v2-message is-error" role="alert">{error}</div>}
-        {notice && <div className="auth-v2-message is-success" role="status">{notice}</div>}
+        {error && <div className="auth-v2-message is-error" role="alert">{error}</div>}
         <button className="auth-v2-submit" type="submit" disabled={busy}>{busy ? <><i className="auth-v2-spinner"/> Working securely…</> : mode === "login" ? "Sign in to ISKORA" : "Create workspace"}<span aria-hidden="true">↗</span></button>
         {mode === "login" || mode === "register" ? <p className="auth-v2-switch">{mode === "login" ? "New to ISKORA?" : "Already have a workspace?"}<button type="button" onClick={() => switchMode(mode === "login" ? "register" : "login")}>{mode === "login" ? "Create an account" : "Sign in"}</button></p> : null}
       </form>
