@@ -63,7 +63,6 @@ export default function InventoryScene() {
 
     const navy = new THREE.MeshStandardMaterial({ color: 0x182b3a, roughness: 0.58, metalness: 0.08 });
     const teal = new THREE.MeshStandardMaterial({ color: 0x147d75, roughness: 0.42, metalness: 0.12 });
-    const amber = new THREE.MeshStandardMaterial({ color: 0xb7791f, roughness: 0.5, metalness: 0.08 });
     const shelf = new THREE.MeshStandardMaterial({ color: 0x9eafb0, roughness: 0.78 });
 
     const rack = new THREE.Group();
