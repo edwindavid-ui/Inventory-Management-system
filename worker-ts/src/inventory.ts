@@ -69,7 +69,7 @@ async function cursorPage(
   scope: string,
   positionKind: "id" | "stock",
 ): Promise<{ cursor: CursorPayload | null; error: boolean }> {
-  if (page.mode !== "cursor" || !page.token) return { cursor: null, error: false };
+  if (page.mode !== "cursor" || page.token === null) return { cursor: null, error: false };
   const cursor = await verifyCursor(c.env.JWT_SECRET_KEY, page.token, {
     tenantId: c.get("identity").tenantId,
     resource,
