@@ -18,6 +18,7 @@ export default function AuthScene() {
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     renderer.setClearColor(0x000000, 0);
+    host.dataset.webgl = "ready";
     const canvas = renderer.domElement;
     canvas.setAttribute("aria-hidden", "true");
     canvas.style.width = "100%";
@@ -147,5 +148,5 @@ export default function AuthScene() {
     };
   }, []);
 
-  return <div ref={hostRef} className="auth-scene-canvas" data-scene="iskora-auth" aria-hidden="true" />;
+  return <div ref={hostRef} className="auth-scene-canvas" data-scene="iskora-auth" aria-hidden="true"><div className="auth-scene-fallback"><span className="auth-crate crate-a" /><span className="auth-crate crate-b" /><span className="auth-crate crate-c" /><i className="auth-orbit" /></div></div>;
 }
