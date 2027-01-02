@@ -143,6 +143,7 @@ jobs:
           if "Access-Control-Allow-Origin" in denied_headers:
               raise SystemExit("staging CORS unexpectedly allowed an unapproved origin")
           print("CORS preflight passed for localhost:5173; unapproved origin was not allowed.")
+          time.sleep(10)  # allow Smart Placement to analyze the smoke traffic before timing
 
           for path, expected in checks:
               for attempt in range(5):
