@@ -82,10 +82,35 @@ jobs:
             printf '%s' "$PAYSTACK_WEBHOOK_SECRET_PREVIOUS" | npx wrangler secret put PAYSTACK_WEBHOOK_SECRET_PREVIOUS --config wrangler.jsonc
           fi
           if [ -z "$PAYSTACK_SECRET_KEY" ] || [ -z "$PAYSTACK_WEBHOOK_SECRET" ]; then
-            echo "::warning::Staging Paystack secrets are incomplete; configure either STAGING_PAYSTACK_SECRET_KEY / STAGING_PAYSTACK_WEBHOOK_SECRET or PAYSTACK_SECRET_KEY / PAYSTACK_WEBHOOK_SECRET in GitHub Actions."
+            echo "::notice::Paystack values are not being overwritten from GitHub Actions; existing Cloudflare Worker secret bindings will be checked after deployment."
           fi
           npm run deploy
           echo "deployed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Verify Paystack secret bindings on the staging Worker
+        if: steps.deploy.outputs.deployed == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 83946311aa3e1ba65ef83603c1adafc4
+        run: |
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/inventory-management-api-v2-staging/secrets" \
+            > /tmp/worker-secrets.json
+          node - <<'NODE'
+          const fs = require("node:fs");
+          const response = JSON.parse(fs.readFileSync("/tmp/worker-secrets.json", "utf8"));
+          if (!response.success || !Array.isArray(response.result)) {
+            throw new Error("Cloudflare did not return the staging Worker secret bindings.");
+          }
+          const names = new Set(response.result.map((item) => item.name));
+          const required = ["PAYSTACK_SECRET_KEY", "PAYSTACK_WEBHOOK_SECRET"];
+          const missing = required.filter((name) => !names.has(name));
+          if (missing.length) {
+            throw new Error("Missing required staging Worker secret bindings: " + missing.join(", "));
+          }
+          console.log("Verified required Paystack secret binding names on the staging Worker. Secret values were not read or printed.");
+          NODE
 
       - name: Smoke-test staging Worker and measure endpoint latency
         if: steps.deploy.outputs.deployed == 'true'
