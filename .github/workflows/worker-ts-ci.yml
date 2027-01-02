@@ -120,6 +120,7 @@ jobs:
                   method="OPTIONS",
                   headers={
                       "Origin": origin,
+                      "User-Agent": "inventory-staging-smoke/1.0",
                       "Access-Control-Request-Method": "GET",
                       "Access-Control-Request-Headers": requested_headers,
                   },
