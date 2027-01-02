@@ -21,6 +21,7 @@ export async function logout(){const refresh_token=readRefreshToken();try{if(ref
 export const api={
 me:()=>request<Identity>("/v2/me"),dashboard:(t=5)=>request<Dashboard>(`/v2/analytics/dashboard${q({low_stock_threshold:t})}`),
 products:async()=>unwrap(await request<ListPayload<Product>>("/v2/products?limit=100")),createProduct:(b:{name:string;quantity:number;price:number;category_id:number;supplier_id:number|null})=>request<Product>("/v2/products",json("POST",b)),
+storageStatus:()=>request<{product_images_enabled:boolean}>("/v2/storage/status"),
 productImages:()=>request<{images:Record<string,string>;expires_in:number}>("/v2/products/images"),
 uploadProductImage:async(id:number,file:File)=>{
  if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size<=0||file.size>5*1024*1024)throw new ApiError("Choose a JPEG, PNG or WebP image up to 5 MB.",422);
