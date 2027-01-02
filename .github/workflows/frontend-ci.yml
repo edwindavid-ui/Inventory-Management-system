@@ -40,3 +40,14 @@ jobs:
         run: npm run design:audit
       - name: Build frontend
         run: npm run build
+      - name: Deploy ISKORA Pages production
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/frontend-foundation'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 83946311aa3e1ba65ef83603c1adafc4
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN is required; refusing a production Pages deployment."
+            exit 1
+          fi
+          npx --yes wrangler@4.4.0 pages deploy dist --project-name iskora --branch feature/frontend-foundation
