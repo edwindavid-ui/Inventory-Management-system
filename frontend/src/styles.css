@@ -774,3 +774,79 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 @media (hover: none) {
   .metric:hover { transform: none; box-shadow: var(--iskora-shadow-soft); }
 }
+
+
+/* Revenue visualization: data-first, responsive and readable. */
+.revenue-visual { min-width: 0; padding-top: 5px; }
+.revenue-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 4px 0 20px;
+}
+.revenue-summary > div { display: grid; gap: 5px; min-width: 0; }
+.revenue-summary span, .revenue-chart-note { color: #687780; font-size: 12px; }
+.revenue-summary strong {
+  color: #182b3a;
+  font-size: clamp(17px, 2vw, 23px);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.045em;
+}
+.revenue-peak { text-align: right; }
+.revenue-bars {
+  display: grid;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+  align-items: end;
+  gap: clamp(4px, 1.1vw, 12px);
+  min-height: 174px;
+  padding: 14px 2px 0;
+  border-bottom: 1px solid rgba(24,43,58,.13);
+  background: repeating-linear-gradient(to top, transparent 0, transparent 42px, rgba(24,43,58,.055) 43px, transparent 44px);
+}
+.revenue-bar-column {
+  display: flex;
+  min-width: 0;
+  height: 160px;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+.revenue-bar-track {
+  display: flex;
+  width: min(100%, 26px);
+  height: 132px;
+  align-items: flex-end;
+  overflow: hidden;
+  border-radius: 7px 7px 3px 3px;
+  background: rgba(20,125,117,.075);
+}
+.revenue-bar-fill {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  border-radius: 7px 7px 2px 2px;
+  background: linear-gradient(180deg, #35a69a 0%, #147d75 100%);
+  transform-origin: bottom;
+  animation: revenue-rise .55s cubic-bezier(.2,.75,.25,1) both;
+}
+.revenue-bar-column span {
+  max-width: 100%;
+  overflow: hidden;
+  color: #687780;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.revenue-chart-note { margin: 13px 0 0; line-height: 1.5; }
+.revenue-empty { padding: 22px 0; color: #687780; font-size: 13px; }
+@keyframes revenue-rise { from { transform: scaleY(.08); opacity: .55; } to { transform: scaleY(1); opacity: 1; } }
+@media (max-width: 520px) {
+  .revenue-bars { grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 12px; }
+  .revenue-bar-column { height: 132px; }
+  .revenue-bar-track { height: 105px; }
+  .revenue-summary strong { font-size: 17px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .revenue-bar-fill { animation: none; }
+}
