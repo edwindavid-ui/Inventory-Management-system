@@ -14,6 +14,7 @@ vi.mock("../src/security", () => ({
 }));
 
 import app from "../src/index";
+import { createPresignedB2Url } from "../src/storage";
 
 const env = {
   APP_ENV: "test",
@@ -49,5 +50,31 @@ describe("Backblaze B2 product image routes", () => {
     }, { ...env, B2_ENDPOINT: "https://s3.us-west-004.backblazeb2.com", B2_REGION: "us-west-004", B2_BUCKET: "iskora-product-media", B2_KEY_ID: "key-id", B2_APPLICATION_KEY: "secret" } as never);
     expect(response.status).toBe(422);
     expect(mocks.database).not.toHaveBeenCalled();
+  });
+});
+
+describe("Backblaze S3-compatible signing", () => {
+  it("creates short-lived SigV4 URLs without exposing application credentials", async () => {
+    const configured = {
+      ...env,
+      B2_ENDPOINT: "https://s3.us-west-004.backblazeb2.com",
+      B2_REGION: "us-west-004",
+      B2_BUCKET: "iskora-product-media",
+      B2_KEY_ID: "example-key-id",
+      B2_APPLICATION_KEY: "example-secret-value",
+    } as never;
+    const signed = new URL(await createPresignedB2Url(
+      configured,
+      "PUT",
+      "tenants/42/products/12/image.webp",
+      "image/webp",
+    ));
+    expect(signed.hostname).toBe("s3.us-west-004.backblazeb2.com");
+    expect(signed.pathname).toBe("/iskora-product-media/tenants/42/products/12/image.webp");
+    expect(signed.searchParams.get("X-Amz-Algorithm")).toBe("AWS4-HMAC-SHA256");
+    expect(signed.searchParams.get("X-Amz-Expires")).toBe("300");
+    expect(signed.searchParams.get("X-Amz-SignedHeaders")).toBe("content-type;host");
+    expect(signed.searchParams.get("X-Amz-Signature")).toMatch(/^[a-f0-9]{64}$/);
+    expect(signed.toString()).not.toContain("example-secret-value");
   });
 });
