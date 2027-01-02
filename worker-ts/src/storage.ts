@@ -128,6 +128,21 @@ export async function createProductImageUpload(c: Ctx) {
   });
 }
 
+async function hasValidImageSignature(env: Env, key: string, contentType: string) {
+  const response = await fetch(await createPresignedB2Url(env, "GET", key), {
+    headers: { Range: "bytes=0-15" },
+  });
+  if (!response.ok) return false;
+  const bytes = new Uint8Array(await response.arrayBuffer()).slice(0, 16);
+  if (contentType === "image/jpeg") return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (contentType === "image/png") return bytes.length >= 8 &&
+    [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((value, index) => bytes[index] === value);
+  if (contentType === "image/webp") return bytes.length >= 12 &&
+    String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" &&
+    String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
+  return false;
+}
+
 export async function completeProductImageUpload(c: Ctx) {
   if (!canWrite(c)) return c.json({ detail: "Insufficient role permissions" }, 403);
   const config = storageConfig(c.env);
@@ -144,7 +159,11 @@ export async function completeProductImageUpload(c: Ctx) {
   if (!response.ok) return c.json({ detail: "Uploaded image could not be verified" }, 409);
   const actualSize = Number(response.headers.get("content-length") ?? 0);
   const actualType = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-  if (!actualSize || actualSize > MAX_IMAGE_BYTES || actualSize !== Number(rows[0].byte_size) || actualType !== rows[0].content_type) {
+  const validSignature = actualSize > 0 && actualSize <= MAX_IMAGE_BYTES
+    ? await hasValidImageSignature(c.env, rows[0].object_key, rows[0].content_type).catch(() => false)
+    : false;
+  if (!actualSize || actualSize > MAX_IMAGE_BYTES || actualSize !== Number(rows[0].byte_size) ||
+      actualType !== rows[0].content_type || !validSignature) {
     await fetch(await createPresignedB2Url(c.env, "DELETE", rows[0].object_key), { method: "DELETE" }).catch(() => undefined);
     await tenantRows(c, (sql, tenantId) => sql`
       DELETE FROM product_images WHERE tenant_id = ${tenantId} AND product_id = ${productId} AND status = 'pending'
