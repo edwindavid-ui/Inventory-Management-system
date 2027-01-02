@@ -33,7 +33,7 @@ export function createRequestDatabase(env: Env): SqlTag {
   const connectionString = env.HYPERDRIVE?.connectionString;
   if (!connectionString) throw new Error("Staging database binding is unavailable");
   const client = new Client({ connectionString });
-  let connecting: Promise<void> | undefined;
+  let connecting: Promise<Client> | undefined;
   let queue: Promise<unknown> = Promise.resolve();
   const serialized = <T>(work: () => Promise<T>): Promise<T> => {
     const result = queue.then(work, work);
