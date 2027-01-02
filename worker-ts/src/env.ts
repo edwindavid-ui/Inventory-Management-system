@@ -4,6 +4,11 @@ export interface Env {
   PAYSTACK_SECRET_KEY?: string;
   PAYSTACK_WEBHOOK_SECRET?: string;
   PAYSTACK_WEBHOOK_SECRET_PREVIOUS?: string;
+  B2_ENDPOINT?: string;
+  B2_REGION?: string;
+  B2_BUCKET?: string;
+  B2_KEY_ID?: string;
+  B2_APPLICATION_KEY?: string;
   LEGACY_TENANT_CLAIM_SECRET?: string;
   CORS_ALLOWED_ORIGINS?: string;
   APP_ENV: string;
