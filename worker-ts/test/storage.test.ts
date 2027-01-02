@@ -20,7 +20,7 @@ const env = {
   JWT_SECRET_KEY: "test-secret-that-is-long-enough-for-tests",
   HYPERDRIVE: { connectionString: "postgresql://invalid:invalid@localhost/test" },
   API_RATE_LIMITER: { limit: async () => ({ success: true }) },
-} as never;
+};
 
 describe("Backblaze B2 product image routes", () => {
   beforeEach(() => {
@@ -35,7 +35,7 @@ describe("Backblaze B2 product image routes", () => {
       method: "POST",
       headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
       body: JSON.stringify({ content_type: "image/png", file_size: 1024 }),
-    }, env);
+    }, env as never);
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ detail: "Product image storage is not configured yet" });
     expect(mocks.database).not.toHaveBeenCalled();
