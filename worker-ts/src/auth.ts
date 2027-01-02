@@ -69,7 +69,7 @@ auth.post("/register", async (c) => {
   const parsed = registerSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ detail: "Invalid registration details", errors: parsed.error.flatten() }, 422);
   const p = parsed.data;
-  const passwordHash = await hashPassword(p.password);
+  const passwordHash = await hashPassword(p.password, c.env);
   const refreshToken = newRefreshToken();
   const refreshHash = await hashRefreshToken(refreshToken);
   const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
@@ -143,7 +143,7 @@ auth.post("/login", async (c) => {
     tenant_id:number; tenant_name:string; slug:string; tenant_active:boolean;
     role:Role|null; membership_active:boolean|null;
   }|undefined;
-  const passwordValid = await verifyPassword(p.password, row?.password_hash ?? DUMMY_PASSWORD_HASH);
+  const passwordValid = await verifyPassword(p.password, row?.password_hash ?? DUMMY_PASSWORD_HASH, c.env);
   if (!row || !row.user_active || !row.tenant_active || !passwordValid) {
     return c.json({ detail: "Invalid email, password, or business" }, 401);
   }
