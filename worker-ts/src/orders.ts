@@ -391,55 +391,13 @@ export async function listCustomerOrders(c: Ctx) {
   const page = pagination(c, 10);
   if (!page) return c.json({ detail: "Invalid pagination; limit must be between 1 and 100" }, 422);
   const scope = JSON.stringify({ customer_id: customerId });
-  let afterId: number | null = null;
-  if (page.mode === "cursor" && page.token !== null) {
-    const cursor = await verifyCursor(c.env.JWT_SECRET_KEY, page.token, {
-      tenantId: c.get("identity").tenantId,
-      resource: "customer_orders",
-      scope,
-    });
-    if (!cursor || typeof cursor.p !== "number") {
-      return c.json({ detail: "Invalid or expired pagination cursor" }, 422);
-    }
-    afterId = cursor.p;
-  }
-
-  const rows = await tenantRows<any>(c, (sql, tenantId) => sql`
-    SELECT
-      o.id AS order_id,
-      o.customer_id,
-      o.customer_name,
-      o.customer_email,
-      o.status,
-      o.payment_status,
-      COALESCE(
-        json_agg(
-          json_build_object(
-            'product_id', oi.product_id,
-            'product_name', p.name,
-            'quantity', oi.quantity,
-            'unit_price', oi.unit_price,
-            'subtotal', oi.unit_price * oi.quantity
-          ) ORDER BY oi.id
-        ) FILTER (WHERE oi.id IS NOT NULL),
-        '[]'::json
-      ) AS items,
-      COALESCE(SUM(oi.unit_price * oi.quantity), 0) AS total_amount
-    FROM orders o
-    LEFT JOIN order_items oi
-      ON oi.tenant_id = o.tenant_id AND oi.order_id = o.id
-    LEFT JOIN products p
-      ON p.tenant_id = oi.tenant_id AND p.id = oi.product_id
-    WHERE o.tenant_id = ${tenantId}
-      AND o.customer_id = ${customerId}
-      AND (${afterId}::bigint IS NULL OR o.id < ${afterId})
-    GROUP BY o.id, o.customer_id, o.customer_name, o.customer_email, o.status, o.payment_status
-    ORDER BY o.id DESC
-    LIMIT ${page.limit + 1}
-  `);
 
   if (page.mode === "offset") {
-    const offsetRows = await tenantRows<any>(c, (sql, tenantId) => sql`
+    const customer = await tenantRows<any>(c, (sql, tenantId) => sql`
+      SELECT id FROM customers WHERE tenant_id=${tenantId} AND id=${customerId}
+    `);
+    if (!customer[0]) return c.json({ detail: "Customer not found" }, 404);
+    const rows = await tenantRows<any>(c, (sql, tenantId) => sql`
       SELECT
         o.id AS order_id, o.customer_id, o.customer_name, o.customer_email,
         o.status, o.payment_status,
@@ -456,11 +414,20 @@ export async function listCustomerOrders(c: Ctx) {
       GROUP BY o.id, o.customer_id, o.customer_name, o.customer_email, o.status, o.payment_status
       ORDER BY o.id DESC LIMIT ${page.limit} OFFSET ${page.skip}
     `);
-    const customer = await tenantRows<any>(c, (sql, tenantId) => sql`
-      SELECT id FROM customers WHERE tenant_id=${tenantId} AND id=${customerId}
-    `);
-    if (!customer[0]) return c.json({ detail: "Customer not found" }, 404);
-    return c.json(offsetRows);
+    return c.json(rows);
+  }
+
+  let afterId: number | null = null;
+  if (page.token !== null) {
+    const cursor = await verifyCursor(c.env.JWT_SECRET_KEY, page.token, {
+      tenantId: c.get("identity").tenantId,
+      resource: "customer_orders",
+      scope,
+    });
+    if (!cursor || typeof cursor.p !== "number") {
+      return c.json({ detail: "Invalid or expired pagination cursor" }, 422);
+    }
+    afterId = cursor.p;
   }
 
   const customer = await tenantRows<any>(c, (sql, tenantId) => sql`
@@ -468,6 +435,24 @@ export async function listCustomerOrders(c: Ctx) {
   `);
   if (!customer[0]) return c.json({ detail: "Customer not found" }, 404);
 
+  const rows = await tenantRows<any>(c, (sql, tenantId) => sql`
+    SELECT
+      o.id AS order_id, o.customer_id, o.customer_name, o.customer_email,
+      o.status, o.payment_status,
+      COALESCE(json_agg(json_build_object(
+        'product_id', oi.product_id, 'product_name', p.name,
+        'quantity', oi.quantity, 'unit_price', oi.unit_price,
+        'subtotal', oi.unit_price * oi.quantity
+      ) ORDER BY oi.id) FILTER (WHERE oi.id IS NOT NULL), '[]'::json) AS items,
+      COALESCE(SUM(oi.unit_price * oi.quantity), 0) AS total_amount
+    FROM orders o
+    LEFT JOIN order_items oi ON oi.tenant_id=o.tenant_id AND oi.order_id=o.id
+    LEFT JOIN products p ON p.tenant_id=oi.tenant_id AND p.id=oi.product_id
+    WHERE o.tenant_id=${tenantId} AND o.customer_id=${customerId}
+      AND (${afterId}::bigint IS NULL OR o.id < ${afterId})
+    GROUP BY o.id, o.customer_id, o.customer_name, o.customer_email, o.status, o.payment_status
+    ORDER BY o.id DESC LIMIT ${page.limit + 1}
+  `);
   const hasMore = rows.length > page.limit;
   const items = hasMore ? rows.slice(0, page.limit) : rows;
   const last = items[items.length - 1];
