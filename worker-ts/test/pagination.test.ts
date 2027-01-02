@@ -38,7 +38,8 @@ describe("signed cursor integrity and scope", () => {
 
   it("rejects tampered tokens and tokens signed with another secret", async () => {
     const token = await signCursor(secret, payload);
-    const tampered = token.slice(0, -1) + (token.endsWith("a") ? "b" : "a");
+    const [encodedPayload, encodedSignature] = token.split(".");
+    const tampered = encodedPayload.slice(0, -1) + (encodedPayload.endsWith("A") ? "B" : "A") + "." + encodedSignature;
     await expect(verifyCursor(secret, tampered, {
       tenantId: 42, resource: "products", scope: "{}",
     })).resolves.toBeNull();
