@@ -9,3 +9,5 @@
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 
 .payment-box{display:grid;gap:10px;padding:15px;margin-top:18px;border:1px solid #d9e7e4;border-radius:7px;background:#f6faf9}.payment-box h3{margin:0}.payment-box .helper{margin:0}.payment-box .btn{width:fit-content}
+
+.category-strip{padding:13px 0 18px}.category-list{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:9px}.category-chip{display:inline-flex;align-items:center;gap:7px;padding:6px 9px;border:1px solid var(--line);border-radius:5px;background:#fff;color:#52636d;font-size:10px}.category-chip button{border:0;background:none;color:#9a6260;font-size:14px;padding:0 1px}.ledger-card{margin-top:17px}
