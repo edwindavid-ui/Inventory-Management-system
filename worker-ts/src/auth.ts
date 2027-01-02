@@ -1,8 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { argon2id } from "hash-wasm";
 import { database } from "./db";
-import { signAccessToken, verifyPassword } from "./security";
+import { hashPassword, signAccessToken, verifyPassword } from "./security";
 import type { AppVariables, Env } from "./env";
 
 const auth = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -30,7 +29,7 @@ const loginSchema = z.object({
   business_slug: z.string().trim().min(3).max(180),
 });
 const tokenSchema = z.object({ refresh_token: z.string().min(32).max(256) });
-// Fixed-cost verification for unknown/inactive accounts reduces email enumeration by timing.
+// A fixed, valid Argon2id hash keeps the unknown-account verification path comparable.
 const DUMMY_PASSWORD_HASH = "$argon2id$v=19$m=19456,t=2,p=1$2rHUmgq1R7MQn0i4I0VxPA$xOkFze2ZARG5UXRAseWV2mzLmL0lV8ZmZF96zZZ9hyU";
 
 type Role = "owner" | "admin" | "manager" | "staff";
@@ -46,16 +45,6 @@ function newRefreshToken(): string {
 async function hashRefreshToken(token: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-}
-
-export async function hashPassword(password: string): Promise<string> {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const encoded = await argon2id({
-    password, salt, parallelism: 1, iterations: 2, memorySize: 19456,
-    hashLength: 32, outputType: "encoded",
-  });
-  if (typeof encoded !== "string") throw new Error("Password hashing failed");
-  return encoded;
 }
 
 async function issueTokens(identity: AuthIdentity, env: Env, sql: ReturnType<typeof database>, refreshToken: string, refreshHash: string) {
