@@ -2,7 +2,9 @@
   "name": "inventory-management-api-v2-staging",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-31",
-  "placement": { "mode": "smart" },
+  "placement": {
+    "mode": "smart"
+  },
   "workers_dev": true,
   "observability": {
     "enabled": true
@@ -10,7 +12,7 @@
   "vars": {
     "APP_ENV": "staging",
     "TRUST_PROXY_HEADERS": "true",
-    "CORS_ALLOWED_ORIGINS": "http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173"
+    "CORS_ALLOWED_ORIGINS": "http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173,https://iskora-staging.pages.dev"
   },
   "ratelimits": [
     {
