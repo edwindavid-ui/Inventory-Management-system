@@ -34,11 +34,19 @@ app.use("*", async (c, next) => {
   return cors({
     origin: (origin) => allowed.includes(origin) ? origin : "",
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowHeaders: ["Authorization", "Content-Type", "X-Idempotency-Key"],
-    exposeHeaders: ["Retry-After"],
+    allowHeaders: ["Authorization", "Content-Type", "X-Idempotency-Key", "X-Request-ID"],
+    exposeHeaders: ["Retry-After", "X-Request-ID"],
     credentials: true,
     maxAge: 600,
   })(c, next);
+});
+
+app.use("*", async (c, next) => {
+  const supplied = c.req.header("X-Request-ID") ?? "";
+  const requestId = /^[A-Za-z0-9._:-]{8,128}$/.test(supplied) ? supplied : crypto.randomUUID();
+  c.set("requestId", requestId);
+  await next();
+  c.header("X-Request-ID", requestId);
 });
 
 app.use("*", async (c, next) => {
@@ -196,11 +204,17 @@ app.get("/v2/me", (c) => {
   });
 });
 
-app.notFound((c) => c.json({ detail: "Route not found" }, 404));
+app.notFound((c) => c.json({ detail: "Route not found", request_id: c.get("requestId") }, 404));
 app.onError((error, c) => {
-  // Do not expose SQL, secrets, stack traces, or provider responses to clients.
-  console.error("Unhandled API error", error.name);
-  return c.json({ detail: "Internal server error" }, 500);
+  // Log only correlation-safe metadata; never log tokens, bodies, SQL or provider secrets.
+  console.error(JSON.stringify({
+    event: "api_unhandled_error",
+    request_id: c.get("requestId"),
+    method: c.req.method,
+    path: new URL(c.req.url).pathname,
+    error_type: error.name,
+  }));
+  return c.json({ detail: "Internal server error", request_id: c.get("requestId") }, 500);
 });
 
 export default app;
