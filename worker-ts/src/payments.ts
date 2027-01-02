@@ -5,6 +5,10 @@ import { database } from "./db";
 type Ctx = Context<{ Bindings: Env; Variables: AppVariables }>;
 const input = z.object({ order_id: z.number().int().positive() });
 const base = "https://api.paystack.co";
+export const PAYSTACK_CHANNELS = ["card", "bank_transfer", "bank", "ussd", "mobile_money", "qr"] as const;
+export function isTerminalPaymentFailure(status: string | undefined): boolean {
+ return status === "failed" || status === "abandoned" || status === "reversed";
+}
 const str = (v: string) => v;
 async function scoped<T>(c: Ctx, q: (sql: ReturnType<typeof database>, tenantId: number) => any): Promise<T[]> {
  const id = c.get("identity"); const sql = c.get("db");
@@ -127,7 +131,7 @@ export async function initializePayment(c: Ctx) {
   const p = (r[1] ?? [])[0] as { id: number; amount: string; customer_email: string } | undefined;
   if (!p) return c.json({ detail: "Order is unavailable, paid, has a pending payment, or has no items" }, 409);
   const amount = kobo(p.amount); if (amount === null) return c.json({ detail: "Invalid order total" }, 409);
-  let response: Response; try { response = await fetch(base + "/transaction/initialize", { method: "POST", headers: { Authorization: "Bearer " + c.env.PAYSTACK_SECRET_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: p.customer_email, amount, reference, currency: "NGN" }), signal: AbortSignal.timeout(12000) }); } catch { return c.json({ detail: "Paystack timed out; payment remains pending for reconciliation", reference }, 504); }
+  let response: Response; try { response = await fetch(base + "/transaction/initialize", { method: "POST", headers: { Authorization: "Bearer " + c.env.PAYSTACK_SECRET_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: p.customer_email, amount, reference, currency: "NGN", channels: [...PAYSTACK_CHANNELS] }), signal: AbortSignal.timeout(12000) }); } catch { return c.json({ detail: "Paystack timed out; payment remains pending for reconciliation", reference }, 504); }
   if (!response.ok) { if (response.status >= 400 && response.status < 500) await scoped(c, (q, t) => q`UPDATE payment_transactions SET status=${"failed"} WHERE tenant_id=${t} AND id=${p.id} AND status=${"pending"}`); return c.json({ detail: "Paystack initialization failed", reference }, 502); }
   const payload = await response.json().catch(() => null) as { status?: boolean; data?: { reference?: string; authorization_url?: string; access_code?: string } } | null;
   if (!payload?.status || payload.data?.reference !== reference || !payload.data.authorization_url || !payload.data.access_code) return c.json({ detail: "Incomplete Paystack response; payment remains pending", reference }, 502);
@@ -150,7 +154,19 @@ export async function verifyPayment(c: Ctx) {
  if (!response.ok) return c.json({ detail: "Paystack verification failed" }, 502);
  const result = await response.json().catch(() => null) as { status?: boolean; data?: { reference?: string; status?: string; amount?: number; currency?: string } } | null;
  const providerData = result?.data; if (!result?.status || !providerData || providerData.reference !== reference) return c.json({ detail: "Invalid Paystack verification response" }, 502);
- if (providerData.status !== "success") return c.json({ reference, status: providerData.status ?? "pending" });
+ if (providerData.status !== "success") {
+  const status = providerData.status ?? "pending";
+  if (isTerminalPaymentFailure(providerData.status)) {
+   // Failed or abandoned attempts must stop blocking a fresh checkout. Never release
+   // an already successful payment, and keep ongoing bank transfers pending.
+   await scoped(c, (q, tenantId) => q`
+    UPDATE payment_transactions SET status = ${"failed"}
+    WHERE tenant_id = ${tenantId} AND reference = ${reference}
+      AND provider = ${"paystack"} AND status = ${"pending"}
+   `);
+  }
+  return c.json({ reference, status });
+ }
  if (typeof providerData.amount !== "number" || typeof providerData.currency !== "string") return c.json({ detail: "Paystack verification omitted amount or currency" }, 502);
  try {
   const reconciled = await reconcileVerifiedPayment(c.env, c.get("db"), reference, providerData.amount, providerData.currency);
