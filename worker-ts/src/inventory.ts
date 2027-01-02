@@ -478,7 +478,9 @@ export async function deleteProduct(c: Ctx) {
   if (!["owner", "admin"].includes(c.get("identity").role)) return forbidden(c);
   const productId = Number(c.req.param("productId"));
   if (!Number.isSafeInteger(productId) || productId <= 0) return validationError(c, "Invalid product identifier");
-  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+  let rows: any[];
+  try {
+    rows = await scoped<any[]>(c, (sql, tenantId) => sql`
     WITH target AS MATERIALIZED (
       SELECT id FROM products
       WHERE tenant_id = ${tenantId} AND id = ${productId}
@@ -503,6 +505,12 @@ export async function deleteProduct(c: Ctx) {
       flags.has_order_items
     FROM flags
   `);
+  } catch (error) {
+    const code = typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code) : "";
+    if (code === "23503") return c.json({ detail: "Delete the product image before deleting this product" }, 409);
+    throw error;
+  }
   const result = rows[0];
   if (!result?.target_id) return c.json({ detail: "Product not found" }, 404);
   if (result.has_movements) return c.json({ detail: "Cannot delete a product with stock movement history" }, 409);

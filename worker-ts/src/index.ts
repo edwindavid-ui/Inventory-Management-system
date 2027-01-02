@@ -10,6 +10,7 @@ import { listProducts, createProduct, getProduct, updateProduct, listCategories,
 import { listOrders, createOrder, getOrder, addOrderItem, updateOrderItem, updateOrderStatus, listCustomerOrders, deleteOrder } from "./orders";
 import { initializePayment, verifyPayment, paystackWebhook, listPayments, getPayment } from "./payments";
 import { analyticsDashboard, salesHistory, productPerformance, businessRecommendations, customerPerformance, categoryPerformance, inventoryDepletionForecast, analyticsStockMovements, salesForecast } from "./analytics";
+import { createProductImageUpload, completeProductImageUpload, getProductImage, deleteProductImage, listProductImages, productImageStorageStatus } from "./storage";
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
@@ -150,12 +151,18 @@ app.use("/v2/*", async (c, next) => {
   await next();
 });
 
+app.get("/v2/storage/status", productImageStorageStatus);
 app.get("/v2/products", listProducts);
+app.get("/v2/products/images", listProductImages);
 app.post("/v2/products", createProduct);
 app.get("/v2/products/:productId", getProduct);
 app.patch("/v2/products/:productId", updateProduct);
 app.put("/v2/products/:productId", updateProduct);
 app.delete("/v2/products/:productId", deleteProduct);
+app.post("/v2/products/:productId/image/upload-url", createProductImageUpload);
+app.post("/v2/products/:productId/image/complete", completeProductImageUpload);
+app.get("/v2/products/:productId/image", getProductImage);
+app.delete("/v2/products/:productId/image", deleteProductImage);
 app.patch("/v2/products/:productId/stock", adjustStock);
 app.get("/v2/stock-movements", listStockMovements);
 app.get("/v2/categories", listCategories);
