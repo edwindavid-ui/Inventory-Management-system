@@ -9,7 +9,7 @@ const statusSchema = z.enum(["pending", "processing", "shipped", "delivered", "c
 
 async function tenantRows<T>(c: Ctx, query: (sql: ReturnType<typeof database>, tenantId: number) => any): Promise<T[]> {
   const identity = c.get("identity");
-  const sql = database(c.env);
+  const sql = c.get("db");
   const results = await sql.transaction([
     sql`SELECT set_config('app.current_tenant_id', ${String(identity.tenantId)}, true)`,
     query(sql, identity.tenantId),
