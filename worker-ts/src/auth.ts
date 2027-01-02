@@ -236,7 +236,9 @@ auth.post("/refresh", async (c) => {
     }
     return c.json({ detail: "Refresh token is revoked or account access is inactive" }, 401);
   } catch (error) {
-    console.error("Refresh failed", error instanceof Error ? error.name : "unknown");
+    const code = typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code) : "unknown";
+    console.error("Refresh failed", error instanceof Error ? error.name : "unknown", code);
     return c.json({ detail: "Unable to refresh session" }, 503);
   }
 });
