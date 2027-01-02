@@ -144,13 +144,13 @@ export async function completeProductImageUpload(c: Ctx) {
     WHERE tenant_id = ${tenantId} AND product_id = ${productId} AND status = 'pending'
   `);
   if (!rows[0]) return c.json({ detail: "No pending image upload exists for this product" }, 404);
-  const headUrl = await presign(c.env, "HEAD", rows[0].object_key);
+  const headUrl = await createPresignedB2Url(c.env, "HEAD", rows[0].object_key);
   const response = await fetch(headUrl, { method: "HEAD" });
   if (!response.ok) return c.json({ detail: "Uploaded image could not be verified" }, 409);
   const actualSize = Number(response.headers.get("content-length") ?? 0);
   const actualType = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
   if (!actualSize || actualSize > MAX_IMAGE_BYTES || actualSize !== Number(rows[0].byte_size) || actualType !== rows[0].content_type) {
-    await fetch(await presign(c.env, "DELETE", rows[0].object_key), { method: "DELETE" }).catch(() => undefined);
+    await fetch(await createPresignedB2Url(c.env, "DELETE", rows[0].object_key), { method: "DELETE" }).catch(() => undefined);
     await tenantRows(c, (sql, tenantId) => sql`
       DELETE FROM product_images WHERE tenant_id = ${tenantId} AND product_id = ${productId} AND status = 'pending'
     `);
@@ -173,7 +173,7 @@ export async function getProductImage(c: Ctx) {
     WHERE tenant_id = ${tenantId} AND product_id = ${productId} AND status = 'active'
   `);
   if (!rows[0]) return c.json({ detail: "Product image not found" }, 404);
-  return c.json({ url: await presign(c.env, "GET", rows[0].object_key), content_type: rows[0].content_type, expires_in: URL_TTL_SECONDS });
+  return c.json({ url: await createPresignedB2Url(c.env, "GET", rows[0].object_key), content_type: rows[0].content_type, expires_in: URL_TTL_SECONDS });
 }
 
 export async function deleteProductImage(c: Ctx) {
@@ -186,7 +186,7 @@ export async function deleteProductImage(c: Ctx) {
     SELECT object_key FROM product_images WHERE tenant_id = ${tenantId} AND product_id = ${productId}
   `);
   if (!rows[0]) return c.json({ detail: "Product image not found" }, 404);
-  const response = await fetch(await presign(c.env, "DELETE", rows[0].object_key), { method: "DELETE" });
+  const response = await fetch(await createPresignedB2Url(c.env, "DELETE", rows[0].object_key), { method: "DELETE" });
   if (!response.ok && response.status !== 404) {
     return c.json({ detail: "Image object could not be deleted; metadata was retained for retry" }, 502);
   }
