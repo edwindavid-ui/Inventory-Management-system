@@ -10,7 +10,9 @@
   "vars": {
     "APP_ENV": "production",
     "TRUST_PROXY_HEADERS": "true",
-    "CORS_ALLOWED_ORIGINS": "https://iskora.pages.dev"
+    "CORS_ALLOWED_ORIGINS": "https://iskora.pages.dev",
+    "B2_ENDPOINT": "https://s3.eu-central-003.backblazeb2.com/",
+    "B2_KEY_ID": "00323ee36c2ec560000000001"
   },
   "ratelimits": [
     {
