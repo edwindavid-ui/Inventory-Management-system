@@ -1,88 +1,20 @@
-export type Role = "owner" | "admin" | "manager" | "staff";
-
-export interface Session {
-  access_token: string;
-  token_type: "bearer";
-  expires_in: number;
-  refresh_token: string;
-  refresh_expires_at: string;
-  tenant: { id: number; name?: string; slug?: string };
-  user: { id: number; email: string; role: Role };
-}
-
-export interface Identity {
-  user: { id: number; email: string };
-  business: { id: number };
-  role: Role;
-}
-
-export interface Product {
-  id: number;
-  name: string;
-  quantity: number;
-  price: number | string;
-  category_id: number;
-  supplier_id: number | null;
-}
-
-export interface Order {
-  id: number;
-  customer_id: number;
-  customer_name: string;
-  customer_email: string;
-  status: string;
-  payment_status: string;
-}
-
-export interface Dashboard {
-  as_of: string;
-  today: { revenue: number; successful_payment_transactions: number };
-  inventory: {
-    product_count: number;
-    inventory_valuation_at_current_sale_prices: number;
-    low_stock_count: number;
-    out_of_stock_count: number;
-    low_stock_threshold: number;
-  };
-  customers: { total: number };
-  orders: {
-    by_status: Record<string, number>;
-    outstanding_payment_orders: number;
-    cancelled_orders: number;
-    cancelled_paid_orders_requiring_refund_review: number;
-    failed_payment_transactions: number;
-    orders_with_multiple_successful_payments: number;
-  };
-}
-
-export interface OrderDetail {
-  order_id: number;
-  customer_id: number;
-  customer_name: string;
-  customer_email: string;
-  status: string;
-  payment_status: string;
-  items: Array<{
-    product_id: number;
-    product_name: string;
-    unit_price: number | string;
-    quantity: number;
-    subtotal: number | string;
-  }>;
-  total_amount: number | string;
-}
-
-export interface PaymentInitialization {
-  authorization_url: string;
-  access_code: string;
-  reference: string;
-  amount: number | string;
-  currency: "NGN";
-}
-
-export interface PaymentVerification {
-  reference: string;
-  status: string;
-  requires_refund?: boolean;
-  reason?: string;
-}
+export type Role="owner"|"admin"|"manager"|"staff";
+export interface Session{access_token:string;token_type:"bearer";expires_in:number;refresh_token:string;refresh_expires_at:string;tenant:{id:number;name?:string;slug?:string};user:{id:number;email:string;role:Role}}
+export interface Identity{user:{id:number;email:string};business:{id:number};role:Role}
+export interface Product{id:number;name:string;quantity:number;price:number|string;category_id:number;supplier_id:number|null}
+export interface Category{id:number;name:string}
+export interface Customer{id:number;full_name:string;email:string;phone:string|null;address:string|null}
+export interface Supplier{id:number;name:string;email:string;phone:string;address:string|null}
+export interface Order{id:number;customer_id:number;customer_name:string;customer_email:string;status:string;payment_status:string}
+export interface OrderDetail{order_id:number;customer_id:number;customer_name:string;customer_email:string;status:string;payment_status:string;items:Array<{product_id:number;product_name:string;unit_price:number|string;quantity:number;subtotal:number|string}>;total_amount:number|string}
+export interface Dashboard{as_of:string;today:{revenue:number;successful_payment_transactions:number};inventory:{product_count:number;inventory_valuation_at_current_sale_prices:number;low_stock_count:number;out_of_stock_count:number;low_stock_threshold:number};customers:{total:number};orders:{by_status:Record<string,number>;outstanding_payment_orders:number;cancelled_orders:number;cancelled_paid_orders_requiring_refund_review:number;failed_payment_transactions:number;orders_with_multiple_successful_payments:number}}
+export interface StockMovement{id:number;product_id:number;product_name:string;movement_type:string;quantity_change:number;reference_type:string|null;reference_id:number|null;note:string|null;created_at:string}
+export interface AnalyticsSales{period:string;requested_days:number;results:Array<{period_start:string;revenue:number;successful_transactions:number;paid_orders:number}>;total_revenue:number;data_points:number}
+export interface ProductPerformance{products:Array<{product_id:number;product_name:string;units_sold:number;gross_sales:number}>}
+export interface CustomerPerformance{top_customers:Array<{customer_id:number;customer_name:string;customer_email:string;paid_orders:number;total_revenue:number;customer_type:string}>;repeat_customers_in_result:number}
+export interface CategoryPerformance{categories:Array<{category_id:number;category_name:string;units_sold:number;gross_sales:number}>}
+export interface Recommendation{type:string;priority:"critical"|"high"|"medium"|"low";reason:string;product_id?:number;product_name?:string;current_quantity?:number;count?:number}
+export interface DepletionForecast{status:string;products:Array<{product_id:number;product_name:string;current_stock:number;units_sold_in_history:number;average_daily_demand:number;estimated_days_until_stockout:number|null;estimated_stockout_date:string|null;confidence:string}>;limitations:string[]}
+export interface SalesForecast{status:string;method?:string;confidence?:string;history_days:number;active_sales_days:number;horizon_days:number;forecast:Array<{date:string;expected_revenue:number;lower_estimate:number;upper_estimate:number}>|null;explanation?:string;limitations?:string[]}
+export interface PaymentInitialization{authorization_url:string;access_code:string;reference:string;amount:number|string;currency:"NGN"}
+export interface PaymentVerification{reference:string;status:string;requires_refund?:boolean;reason?:string}
