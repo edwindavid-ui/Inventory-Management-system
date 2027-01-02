@@ -472,3 +472,214 @@ export async function updateSupplier(c: Ctx) {
     throw error;
   }
 }
+
+
+export async function deleteProduct(c: Ctx) {
+  if (!canWrite(c)) return forbidden(c);
+  const productId = Number(c.req.param("productId"));
+  if (!Number.isSafeInteger(productId) || productId <= 0) return validationError(c, "Invalid product identifier");
+  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+    WITH target AS MATERIALIZED (
+      SELECT id FROM products
+      WHERE tenant_id = ${tenantId} AND id = ${productId}
+      FOR UPDATE
+    ),
+    flags AS (
+      SELECT
+        EXISTS (SELECT 1 FROM stock_movements sm WHERE sm.tenant_id = ${tenantId} AND sm.product_id = ${productId}) AS has_movements,
+        EXISTS (SELECT 1 FROM order_items oi WHERE oi.tenant_id = ${tenantId} AND oi.product_id = ${productId}) AS has_order_items
+    ),
+    deleted AS (
+      DELETE FROM products p
+      USING target t, flags f
+      WHERE p.tenant_id = ${tenantId} AND p.id = t.id
+        AND NOT f.has_movements AND NOT f.has_order_items
+      RETURNING p.id
+    )
+    SELECT
+      (SELECT id FROM target) AS target_id,
+      (SELECT id FROM deleted) AS deleted_id,
+      flags.has_movements,
+      flags.has_order_items
+    FROM flags
+  `);
+  const result = rows[0];
+  if (!result?.target_id) return c.json({ detail: "Product not found" }, 404);
+  if (result.has_movements) return c.json({ detail: "Cannot delete a product with stock movement history" }, 409);
+  if (result.has_order_items) return c.json({ detail: "Cannot delete a product that appears in existing orders" }, 409);
+  return c.json({ message: "Product deleted successfully" });
+}
+
+export async function deleteCategory(c: Ctx) {
+  if (!canWrite(c)) return forbidden(c);
+  const categoryId = Number(c.req.param("categoryId"));
+  if (!Number.isSafeInteger(categoryId) || categoryId <= 0) return validationError(c, "Invalid category identifier");
+  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+    WITH target AS MATERIALIZED (
+      SELECT id FROM categories
+      WHERE tenant_id = ${tenantId} AND id = ${categoryId}
+      FOR UPDATE
+    ),
+    flags AS (
+      SELECT EXISTS (
+        SELECT 1 FROM products p WHERE p.tenant_id = ${tenantId} AND p.category_id = ${categoryId}
+      ) AS has_products
+    ),
+    deleted AS (
+      DELETE FROM categories c
+      USING target t, flags f
+      WHERE c.tenant_id = ${tenantId} AND c.id = t.id AND NOT f.has_products
+      RETURNING c.id
+    )
+    SELECT (SELECT id FROM target) AS target_id,
+           (SELECT id FROM deleted) AS deleted_id,
+           flags.has_products
+    FROM flags
+  `);
+  const result = rows[0];
+  if (!result?.target_id) return c.json({ detail: "Category not found" }, 404);
+  if (result.has_products) return c.json({ detail: "Cannot delete a category that has products assigned to it" }, 409);
+  return c.json({ message: "Category deleted successfully" });
+}
+
+export async function listProductsByCategory(c: Ctx) {
+  const categoryId = Number(c.req.param("categoryId"));
+  if (!Number.isSafeInteger(categoryId) || categoryId <= 0) return validationError(c, "Invalid category identifier");
+  const page = parsePagination(c);
+  if (!page) return validationError(c, "Invalid pagination; skip must be non-negative and limit must be between 1 and 100");
+  const scope = JSON.stringify({ category_id: categoryId });
+  if (page.mode === "cursor") {
+    const checked = await cursorPage(c, page, "category_products", scope, "id");
+    if (checked.error) return validationError(c, "Invalid or expired pagination cursor");
+    const afterId = checked.cursor?.p ?? null;
+    const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+      SELECT id, name, quantity, price, category_id, supplier_id
+      FROM products
+      WHERE tenant_id = ${tenantId} AND category_id = ${categoryId}
+        AND (${afterId}::bigint IS NULL OR id < ${afterId})
+      ORDER BY id DESC LIMIT ${page.limit + 1}
+    `);
+    if (!rows.length && !checked.cursor) {
+      const exists = await scoped<any[]>(c, (sql, tenantId) => sql`
+        SELECT id FROM categories WHERE tenant_id = ${tenantId} AND id = ${categoryId}
+      `);
+      if (!exists[0]) return c.json({ detail: "Category not found" }, 404);
+    }
+    return cursorResponse(c, rows, page, "category_products", scope);
+  }
+  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+    SELECT id, name, quantity, price, category_id, supplier_id
+    FROM products WHERE tenant_id = ${tenantId} AND category_id = ${categoryId}
+    ORDER BY id DESC LIMIT ${page.limit} OFFSET ${page.skip}
+  `);
+  if (!rows.length) {
+    const exists = await scoped<any[]>(c, (sql, tenantId) => sql`
+      SELECT id FROM categories WHERE tenant_id = ${tenantId} AND id = ${categoryId}
+    `);
+    if (!exists[0]) return c.json({ detail: "Category not found" }, 404);
+  }
+  return c.json(rows);
+}
+
+export async function listProductsBySupplier(c: Ctx) {
+  const supplierId = Number(c.req.param("supplierId"));
+  if (!Number.isSafeInteger(supplierId) || supplierId <= 0) return validationError(c, "Invalid supplier identifier");
+  const page = parsePagination(c);
+  if (!page) return validationError(c, "Invalid pagination; skip must be non-negative and limit must be between 1 and 100");
+  const scope = JSON.stringify({ supplier_id: supplierId });
+  if (page.mode === "cursor") {
+    const checked = await cursorPage(c, page, "supplier_products", scope, "id");
+    if (checked.error) return validationError(c, "Invalid or expired pagination cursor");
+    const afterId = checked.cursor?.p ?? null;
+    const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+      SELECT id, name, quantity, price, category_id, supplier_id
+      FROM products
+      WHERE tenant_id = ${tenantId} AND supplier_id = ${supplierId}
+        AND (${afterId}::bigint IS NULL OR id < ${afterId})
+      ORDER BY id DESC LIMIT ${page.limit + 1}
+    `);
+    if (!rows.length && !checked.cursor) {
+      const exists = await scoped<any[]>(c, (sql, tenantId) => sql`
+        SELECT id FROM suppliers WHERE tenant_id = ${tenantId} AND id = ${supplierId}
+      `);
+      if (!exists[0]) return c.json({ detail: "Supplier not found" }, 404);
+    }
+    return cursorResponse(c, rows, page, "supplier_products", scope);
+  }
+  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+    SELECT id, name, quantity, price, category_id, supplier_id
+    FROM products WHERE tenant_id = ${tenantId} AND supplier_id = ${supplierId}
+    ORDER BY id DESC LIMIT ${page.limit} OFFSET ${page.skip}
+  `);
+  if (!rows.length) {
+    const exists = await scoped<any[]>(c, (sql, tenantId) => sql`
+      SELECT id FROM suppliers WHERE tenant_id = ${tenantId} AND id = ${supplierId}
+    `);
+    if (!exists[0]) return c.json({ detail: "Supplier not found" }, 404);
+  }
+  return c.json(rows);
+}
+
+export async function deleteSupplier(c: Ctx) {
+  if (!canWrite(c)) return forbidden(c);
+  const supplierId = Number(c.req.param("supplierId"));
+  if (!Number.isSafeInteger(supplierId) || supplierId <= 0) return validationError(c, "Invalid supplier identifier");
+  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+    WITH target AS MATERIALIZED (
+      SELECT id FROM suppliers
+      WHERE tenant_id = ${tenantId} AND id = ${supplierId}
+      FOR UPDATE
+    ),
+    flags AS (
+      SELECT EXISTS (
+        SELECT 1 FROM products p WHERE p.tenant_id = ${tenantId} AND p.supplier_id = ${supplierId}
+      ) AS has_products
+    ),
+    deleted AS (
+      DELETE FROM suppliers s
+      USING target t, flags f
+      WHERE s.tenant_id = ${tenantId} AND s.id = t.id AND NOT f.has_products
+      RETURNING s.id
+    )
+    SELECT (SELECT id FROM target) AS target_id,
+           (SELECT id FROM deleted) AS deleted_id,
+           flags.has_products
+    FROM flags
+  `);
+  const result = rows[0];
+  if (!result?.target_id) return c.json({ detail: "Supplier not found" }, 404);
+  if (result.has_products) return c.json({ detail: "Cannot delete a supplier that has products assigned to it" }, 409);
+  return c.json({ message: "Supplier deleted successfully" });
+}
+
+export async function deleteCustomer(c: Ctx) {
+  if (!canWrite(c)) return forbidden(c);
+  const customerId = Number(c.req.param("customerId"));
+  if (!Number.isSafeInteger(customerId) || customerId <= 0) return validationError(c, "Invalid customer identifier");
+  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+    WITH target AS MATERIALIZED (
+      SELECT id FROM customers
+      WHERE tenant_id = ${tenantId} AND id = ${customerId}
+      FOR UPDATE
+    ),
+    flags AS (
+      SELECT EXISTS (
+        SELECT 1 FROM orders o WHERE o.tenant_id = ${tenantId} AND o.customer_id = ${customerId}
+      ) AS has_orders
+    ),
+    deleted AS (
+      DELETE FROM customers c
+      USING target t, flags f
+      WHERE c.tenant_id = ${tenantId} AND c.id = t.id AND NOT f.has_orders
+      RETURNING c.id
+    )
+    SELECT (SELECT id FROM target) AS target_id,
+           (SELECT id FROM deleted) AS deleted_id,
+           flags.has_orders
+    FROM flags
+  `);
+  const result = rows[0];
+  if (!result?.target_id) return c.json({ detail: "Customer not found" }, 404);
+  if (result.has_orders) return c.json({ detail: "Cannot delete a customer with existing orders" }, 409);
+  return c.json({ message: "Customer deleted successfully" });
+}
