@@ -18,6 +18,14 @@
         "limit": 10,
         "period": 60
       }
+    },
+    {
+      "name": "API_RATE_LIMITER",
+      "namespace_id": "867530922",
+      "simple": {
+        "limit": 120,
+        "period": 60
+      }
     }
   ],
   "hyperdrive": [
