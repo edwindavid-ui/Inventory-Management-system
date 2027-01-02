@@ -1,7 +1,13 @@
 import { jwtVerify, SignJWT } from "jose";
-import { argon2Verify } from "hash-wasm";
+import { argon2id, setWASMModules } from "argon2-wasm-edge";
+import argon2WASM from "argon2-wasm-edge/wasm/argon2.wasm";
+import blake2bWASM from "argon2-wasm-edge/wasm/blake2b.wasm";
 import type { Env, Identity } from "./env";
 import { database } from "./db";
+
+// Cloudflare Workers only allow precompiled WebAssembly modules. Register the
+// package's compiled modules once so Argon2 never calls WebAssembly.compile().
+void setWASMModules({ argon2WASM, blake2bWASM });
 
 const encoder = new TextEncoder();
 const VALID_ROLES = new Set(["owner", "admin", "manager", "staff"]);
@@ -56,11 +62,70 @@ export async function signAccessToken(
     .sign(jwtKey(env));
 }
 
-/** Verify existing Argon2id hashes so the rewrite does not force password resets. */
+function decodeHashPart(value: string): Uint8Array {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  const decoded = atob(padded);
+  return Uint8Array.from(decoded, (character) => character.charCodeAt(0));
+}
+
+function constantTimeEqual(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.length !== right.length) return false;
+  let difference = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    difference |= left[index] ^ right[index];
+  }
+  return difference === 0;
+}
+
+/** Hash with Argon2id using precompiled WASM modules supported by Cloudflare Workers. */
+export async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const encoded = await argon2id({
+    password,
+    salt,
+    parallelism: 1,
+    iterations: 2,
+    memorySize: 19456,
+    hashLength: 32,
+    outputType: "encoded",
+  });
+  if (typeof encoded !== "string") throw new Error("Password hashing failed");
+  return encoded;
+}
+
+/**
+ * Verify standard Argon2id v=19 hashes, including existing Python/hash-wasm
+ * hashes. Bounds are checked before allocating memory from stored parameters.
+ */
 export async function verifyPassword(password: string, encodedHash: string): Promise<boolean> {
-  if (!encodedHash.startsWith("$argon2id$")) return false;
+  const match = /^\$argon2id\$v=19\$m=(\d+),t=(\d+),p=(\d+)\$([A-Za-z0-9+/_-]+)\$([A-Za-z0-9+/_-]+)$/.exec(encodedHash);
+  if (!match) return false;
+
+  const memorySize = Number(match[1]);
+  const iterations = Number(match[2]);
+  const parallelism = Number(match[3]);
+  if (
+    !Number.isSafeInteger(memorySize) || memorySize < 8 * parallelism || memorySize > 65536 ||
+    !Number.isSafeInteger(iterations) || iterations < 1 || iterations > 10 ||
+    !Number.isSafeInteger(parallelism) || parallelism < 1 || parallelism > 4
+  ) return false;
+
   try {
-    return await argon2Verify({ password, hash: encodedHash });
+    const salt = decodeHashPart(match[4]);
+    const expected = decodeHashPart(match[5]);
+    if (salt.length < 8 || salt.length > 64 || expected.length < 16 || expected.length > 64) return false;
+
+    const actual = await argon2id({
+      password,
+      salt,
+      parallelism,
+      iterations,
+      memorySize,
+      hashLength: expected.length,
+      outputType: "binary",
+    });
+    return actual instanceof Uint8Array && constantTimeEqual(actual, expected);
   } catch {
     return false;
   }
