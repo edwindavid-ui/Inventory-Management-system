@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   query: vi.fn(),
 }));
 
-vi.mock("../src/db", () => ({ database: mocks.database }));
+vi.mock("../src/db", () => ({ database: mocks.database, createRequestDatabase: mocks.database }));
 vi.mock("../src/security", () => ({
   loadActiveIdentity: vi.fn(async () => ({
     userId: 7,
