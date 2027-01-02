@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { AppVariables, Env } from "./env";
-import { database } from "./db";
+import { createRequestDatabase } from "./db";
 import { loadActiveIdentity } from "./security";
 import { authRoutes, logoutSession } from "./auth";
 import { memberRoutes } from "./members";
@@ -30,6 +30,12 @@ app.use("*", async (c, next) => {
   })(c, next);
 });
 
+// A lazy SQL client is scoped to this request, never shared across invocations.
+app.use("*", async (c, next) => {
+  c.set("db", createRequestDatabase(c.env));
+  await next();
+});
+
 app.get("/", (c) => c.json({ message: "Inventory Management API v2" }));
 app.get("/health", (c) => c.json({ status: "ok", version: "2.0.0" }));
 
@@ -39,7 +45,7 @@ app.post("/payments/webhook", paystackWebhook);
 
 app.get("/ready", async (c) => {
   try {
-    const sql = database(c.env);
+    const sql = c.get("db");
     await sql`SELECT 1 AS ready`;
     return c.json({ status: "ready", database: "connected" });
   } catch {
@@ -56,7 +62,7 @@ app.use("/v2/*", async (c, next) => {
     });
   }
   try {
-    const identity = await loadActiveIdentity(token, c.env);
+    const identity = await loadActiveIdentity(token, c.env, c.get("db"));
     c.set("identity", identity);
   } catch {
     return c.json({ detail: "Invalid, expired, or inactive access token" }, 401, {
@@ -96,7 +102,7 @@ app.post("/v2/auth/logout", async (c) => {
   if (!body.success) return c.json({ detail: "Invalid refresh token" }, 422);
   const identity = c.get("identity");
   try {
-    await logoutSession(c.env, identity.userId, identity.tenantId, body.data.refresh_token);
+    await logoutSession(c.get("db"), identity.userId, identity.tenantId, body.data.refresh_token);
     return c.json({ message: "Session revoked" });
   } catch {
     return c.json({ detail: "Unable to revoke session" }, 503);
