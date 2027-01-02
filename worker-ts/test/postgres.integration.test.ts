@@ -250,6 +250,10 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
       [tenantId, "Category supplier product " + suffix, categoryId, supplierId],
     );
     const relatedProductId = Number(relatedProduct.rows[0].id);
+    await admin.query(
+      "INSERT INTO stock_movements(tenant_id, product_id, product_name, movement_type, quantity_change, reference_type, reference_id, note) VALUES ($1,$2,$3,'manual_adjustment',1,'product',$2,'delete constraint fixture')",
+      [tenantId, relatedProductId, "Category supplier product " + suffix],
+    );
 
     const categoryProducts = await request("/v2/categories/" + categoryId + "/products?pagination=cursor&limit=10");
     expect(categoryProducts.status).toBe(200);
