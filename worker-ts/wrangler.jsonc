@@ -2,6 +2,7 @@
   "name": "inventory-management-api-v2-staging",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-31",
+  "placement": { "mode": "smart" },
   "workers_dev": true,
   "observability": {
     "enabled": true
