@@ -53,7 +53,7 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void }) {
           {error && <div className="form-error" role="alert">{error}</div>}
           <button className="button button-primary button-wide" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create business account"}<span>↗</span></button>
         </form>
-        <p className="auth-switch">{mode === "login" ? "New to Stockroom?" : "Already have a workspace?"} <button onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); }}>{mode === "login" ? "Create an account" : "Sign in instead"}</button></p>
+        <p className="auth-switch">{mode === "login" ? "New to ISKORA?" : "Already have a workspace?"} <button onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); }}>{mode === "login" ? "Create an account" : "Sign in instead"}</button></p>
         <p className="auth-legal">By continuing, you agree to use this workspace responsibly and keep your account credentials private.</p>
       </div>
     </section>
@@ -104,7 +104,7 @@ function AppShell({ identity, onLogout }: { identity: Identity; onLogout: () => 
       <div className="sidebar-bottom"><div className="help-card"><span className="help-dot" /><strong>Your workspace is ready</strong><p>Your business data is private to your workspace.</p></div><button className="profile-row" onClick={onLogout}><span className="profile-avatar">{initials(identity.user.email)}</span><span><strong>{identity.user.email}</strong><small>{identity.role} · Sign out</small></span><span className="profile-more">↗</span></button></div>
     </aside>
     <main className="main-area">
-      <header className="topbar"><div><span className="breadcrumb">Workspace <b>/</b> {title}</span><h1>{title}</h1></div><div className="top-actions"><span className="live-status"><i />Staging workspace</span><button className="icon-button" onClick={() => void load()} aria-label="Refresh data" title="Refresh">↻</button><span className="top-avatar">{initials(identity.user.email)}</span></div></header>
+      <header className="topbar"><div><span className="breadcrumb">Workspace <b>/</b> {title}</span><h1>{title}</h1></div><div className="top-actions"><span className="live-status"><i />Workspace connected</span><button className="icon-button" onClick={() => void load()} aria-label="Refresh data" title="Refresh">↻</button><span className="top-avatar">{initials(identity.user.email)}</span></div></header>
       <div className="content-area">
         {error && <div className="notice-error" role="alert">{error}<button onClick={() => void load()}>Retry</button></div>}
         {loading ? <div className="loading-grid"><div className="skeleton hero-skeleton" /><div className="skeleton" /><div className="skeleton" /><div className="skeleton" /></div> : <>
