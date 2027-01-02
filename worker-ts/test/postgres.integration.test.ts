@@ -237,6 +237,76 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
     expect(wrongProduct.status).toBe(422);
   }, 30000);
 
+  it("enforces tenant-scoped delete constraints and returns category/supplier product lists", async () => {
+    const suffix = crypto.randomUUID().replaceAll("-", "");
+    const supplier = await admin.query(
+      "INSERT INTO suppliers(tenant_id, name, email, phone) VALUES ($1,$2,$3,$4) RETURNING id",
+      [tenantId, "Delete constraint supplier " + suffix, "delete-supplier-" + suffix + "@example.test", "+234800000010"],
+    );
+    const supplierId = Number(supplier.rows[0].id);
+
+    const relatedProduct = await admin.query(
+      "INSERT INTO products(tenant_id, name, quantity, price, category_id, supplier_id) VALUES ($1,$2,0,100,$3,$4) RETURNING id",
+      [tenantId, "Category supplier product " + suffix, categoryId, supplierId],
+    );
+    const relatedProductId = Number(relatedProduct.rows[0].id);
+
+    const categoryProducts = await request("/v2/categories/" + categoryId + "/products?pagination=cursor&limit=10");
+    expect(categoryProducts.status).toBe(200);
+    expect((await categoryProducts.json() as {items:Array<{id:number}>}).items.some(row => row.id === relatedProductId)).toBe(true);
+
+    const supplierProducts = await request("/v2/suppliers/" + supplierId + "/products?pagination=cursor&limit=10");
+    expect(supplierProducts.status).toBe(200);
+    expect((await supplierProducts.json() as {items:Array<{id:number}>}).items.map(row => row.id)).toContain(relatedProductId);
+
+    const deleteReferencedProduct = await request("/v2/products/" + relatedProductId, { method: "DELETE" });
+    expect(deleteReferencedProduct.status).toBe(409);
+    const deleteReferencedCategory = await request("/v2/categories/" + categoryId, { method: "DELETE" });
+    expect(deleteReferencedCategory.status).toBe(409);
+    const deleteReferencedSupplier = await request("/v2/suppliers/" + supplierId, { method: "DELETE" });
+    expect(deleteReferencedSupplier.status).toBe(409);
+
+    const unusedProduct = await admin.query(
+      "INSERT INTO products(tenant_id, name, quantity, price, category_id) VALUES ($1,$2,0,100,$3) RETURNING id",
+      [tenantId, "Unused deletable product " + suffix, categoryId],
+    );
+    const deleteUnusedProduct = await request("/v2/products/" + Number(unusedProduct.rows[0].id), { method: "DELETE" });
+    expect(deleteUnusedProduct.status).toBe(200);
+
+    const unusedCategory = await admin.query(
+      "INSERT INTO categories(tenant_id, name) VALUES ($1,$2) RETURNING id",
+      [tenantId, "Unused deletable category " + suffix],
+    );
+    const deleteUnusedCategory = await request("/v2/categories/" + Number(unusedCategory.rows[0].id), { method: "DELETE" });
+    expect(deleteUnusedCategory.status).toBe(200);
+
+    const unusedSupplier = await admin.query(
+      "INSERT INTO suppliers(tenant_id, name, email, phone) VALUES ($1,$2,$3,$4) RETURNING id",
+      [tenantId, "Unused deletable supplier " + suffix, "unused-supplier-" + suffix + "@example.test", "+234800000011"],
+    );
+    const deleteUnusedSupplier = await request("/v2/suppliers/" + Number(unusedSupplier.rows[0].id), { method: "DELETE" });
+    expect(deleteUnusedSupplier.status).toBe(200);
+
+    const unusedCustomer = await admin.query(
+      "INSERT INTO customers(tenant_id, full_name, email) VALUES ($1,$2,$3) RETURNING id",
+      [tenantId, "Unused deletable customer " + suffix, "unused-customer-" + suffix + "@example.test"],
+    );
+    const deleteUnusedCustomer = await request("/v2/customers/" + Number(unusedCustomer.rows[0].id), { method: "DELETE" });
+    expect(deleteUnusedCustomer.status).toBe(200);
+
+    const customerWithOrder = await admin.query(
+      "INSERT INTO customers(tenant_id, full_name, email) VALUES ($1,$2,$3) RETURNING id",
+      [tenantId, "Customer with order " + suffix, "customer-order-" + suffix + "@example.test"],
+    );
+    const customerWithOrderId = Number(customerWithOrder.rows[0].id);
+    await admin.query(
+      "INSERT INTO orders(tenant_id, customer_id, customer_name, customer_email, status, payment_status) VALUES ($1,$2,$3,$4,'pending','unpaid')",
+      [tenantId, customerWithOrderId, "Customer with order", "customer-order-" + suffix + "@example.test"],
+    );
+    const deleteCustomerWithOrder = await request("/v2/customers/" + customerWithOrderId, { method: "DELETE" });
+    expect(deleteCustomerWithOrder.status).toBe(409);
+  }, 30000);
+
   it("creates a product and its opening-stock ledger entry atomically", async () => {
     const productId = await createProduct("Opening ledger integration product", 5);
     const result = await admin.query(
