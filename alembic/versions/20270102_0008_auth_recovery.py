@@ -25,6 +25,15 @@ def upgrade() -> None:
     )
     op.create_index("ix_password_reset_tokens_user_created", "password_reset_tokens", ["user_id", "created_at"])
     op.create_index("ix_password_reset_tokens_expiry", "password_reset_tokens", ["expires_at"])
+    op.execute("""
+        DO $grant$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'inventory_app') THEN
+                GRANT SELECT, INSERT, UPDATE, DELETE ON password_reset_tokens TO inventory_app;
+            END IF;
+        END;
+        $grant$
+    """)
 
 
 def downgrade() -> None:
