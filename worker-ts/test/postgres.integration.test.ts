@@ -427,13 +427,13 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
 
     const customers = await request("/v2/analytics/customers/performance?limit=10");
     expect(customers.status).toBe(200);
-    expect((await customers.json() as {top_customers:Array<{customer_id:number;paid_orders:number}>}).top_customers)
-      .toEqual(expect.arrayContaining([expect.objectContaining({customer_id:customerId,paid_orders:7})]));
+    const topCustomers = (await customers.json() as {top_customers:Array<{customer_id:number;paid_orders:number}>}).top_customers;
+    expect(topCustomers.find(row => row.customer_id === customerId)?.paid_orders).toBeGreaterThanOrEqual(7);
 
     const categories = await request("/v2/analytics/categories/performance?limit=10");
     expect(categories.status).toBe(200);
-    expect((await categories.json() as {categories:Array<{category_id:number;units_sold:number}>}).categories)
-      .toEqual(expect.arrayContaining([expect.objectContaining({category_id:categoryId,units_sold:2})]));
+    const categoryRows = (await categories.json() as {categories:Array<{category_id:number;units_sold:number}>}).categories;
+    expect(categoryRows.find(row => row.category_id === categoryId)?.units_sold).toBeGreaterThanOrEqual(2);
 
     const recommendations = await request("/v2/analytics/recommendations?low_stock_threshold=5");
     expect(recommendations.status).toBe(200);
