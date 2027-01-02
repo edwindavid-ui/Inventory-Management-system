@@ -208,3 +208,36 @@ export async function paystackWebhook(c: Context<{ Bindings: Env; Variables: App
   return c.json({ message: "Payment reconciled", requires_refund: reconciled.requires_refund ?? false, ...(reconciled.reason ? { reason: reconciled.reason } : {}) });
  } catch (e) { console.error("Webhook reconciliation failed", e instanceof Error ? e.name : "unknown"); return c.json({ detail: "Reconciliation failed; provider may retry webhook" }, 503); }
 }
+
+export async function listPayments(c: Ctx) {
+  const rawSkip = c.req.query("skip");
+  const rawLimit = c.req.query("limit");
+  const skip = rawSkip === undefined ? 0 : Number(rawSkip);
+  const limit = rawLimit === undefined ? 10 : Number(rawLimit);
+  if (!Number.isSafeInteger(skip) || skip < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+    return c.json({ detail: "Invalid pagination; skip must be non-negative and limit must be between 1 and 100" }, 422);
+  }
+  const rows = await scoped<any>(c, (sql, tenantId) => sql`
+    SELECT id, order_id, reference, amount, provider, status, created_at
+    FROM payment_transactions
+    WHERE tenant_id = ${tenantId}
+    ORDER BY created_at DESC, id DESC
+    LIMIT ${limit} OFFSET ${skip}
+  `);
+  return c.json(rows);
+}
+
+export async function getPayment(c: Ctx) {
+  const transactionId = Number(c.req.param("transactionId"));
+  if (!Number.isSafeInteger(transactionId) || transactionId <= 0) {
+    return c.json({ detail: "Invalid payment transaction identifier" }, 422);
+  }
+  const rows = await scoped<any>(c, (sql, tenantId) => sql`
+    SELECT id, order_id, reference, amount, provider, status, created_at
+    FROM payment_transactions
+    WHERE tenant_id = ${tenantId} AND id = ${transactionId}
+    LIMIT 1
+  `);
+  if (!rows[0]) return c.json({ detail: "Payment transaction not found" }, 404);
+  return c.json(rows[0]);
+}
