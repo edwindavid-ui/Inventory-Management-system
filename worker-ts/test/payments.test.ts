@@ -26,6 +26,7 @@ const env = {
   APP_ENV: "test",
   HYPERDRIVE: { connectionString: "postgresql://invalid:invalid@localhost/test" },
   PAYSTACK_SECRET_KEY: "test-paystack-api-secret",
+  PAYSTACK_WEBHOOK_SECRET: "test-webhook-secret",
 } as never;
 
 describe("Paystack route protection", () => {
@@ -173,10 +174,10 @@ describe("Paystack webhook reconciliation guards", () => {
       event: "charge.success",
       data: { reference: "PAY-123456", status: "success" },
     });
-    const signature = await sign(body, "test-webhook-secret");
+    const signature = await signNewWebhook(body, "test-webhook-secret");
     const response = await app.request("/payments/webhook", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-paystack-signature": signature },
+      headers: { "Content-Type": "application/json", "Paystack-Signature": signature },
       body,
     }, env);
     expect(response.status).toBe(400);
@@ -232,10 +233,10 @@ async function signedSuccessWebhook(reference: string, amount = 250000, currency
     event: "charge.success",
     data: { reference, amount, currency, status: "success" },
   });
-  const signature = await sign(body, "test-webhook-secret");
+  const signature = await signNewWebhook(body, "test-webhook-secret");
   return app.request("/payments/webhook", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-paystack-signature": signature },
+    headers: { "Content-Type": "application/json", "Paystack-Signature": signature },
     body,
   }, env);
 }
