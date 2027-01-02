@@ -310,3 +310,7 @@ tbody tr:hover{background:rgba(20,125,117,.035)}
 @media(prefers-reduced-motion:reduce) {
   .metric-card,.section-grid>.panel,.stockroom-scene { animation:none!important; }
 }
+
+.field-hint{display:block;margin-top:1px;color:#7b8a94;font-size:10px;font-weight:450;line-height:1.55;letter-spacing:0}
+.form-stack label:focus-within .field-hint{color:#0e625d}
+@media(max-width:420px){.field-hint{font-size:10px;line-height:1.6}}
