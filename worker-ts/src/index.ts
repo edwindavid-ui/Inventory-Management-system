@@ -86,6 +86,25 @@ app.use("/v2/*", async (c, next) => {
       "WWW-Authenticate": "Bearer",
     });
   }
+
+  const limiter = c.env.API_RATE_LIMITER;
+  if (!limiter && c.env.APP_ENV !== "development") {
+    return c.json({ detail: "API rate limiting is not configured" }, 503);
+  }
+  if (limiter) {
+    let result: { success: boolean };
+    try {
+      const identity = c.get("identity");
+      result = await limiter.limit({
+        key: `tenant:${identity.tenantId}:user:${identity.userId}`,
+      });
+    } catch {
+      return c.json({ detail: "API rate limiting is temporarily unavailable" }, 503);
+    }
+    if (!result.success) {
+      return c.json({ detail: "API rate limit exceeded; try again shortly" }, 429, { "Retry-After": "60" });
+    }
+  }
   await next();
 });
 
