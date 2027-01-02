@@ -112,22 +112,27 @@ jobs:
                   elapsed_ms = (time.perf_counter() - started) * 1000
                   return response.status, payload, elapsed_ms
 
-          def preflight(origin):
+          from urllib.error import HTTPError
+
+          def preflight(origin, requested_headers="authorization,content-type,x-request-id"):
               request = urllib.request.Request(
                   base + "/v2/products",
                   method="OPTIONS",
                   headers={
                       "Origin": origin,
                       "Access-Control-Request-Method": "GET",
-                      "Access-Control-Request-Headers": "authorization,content-type,x-request-id",
+                      "Access-Control-Request-Headers": requested_headers,
                   },
               )
-              with urllib.request.urlopen(request, timeout=12) as response:
-                  return response.status, dict(response.headers.items())
+              try:
+                  with urllib.request.urlopen(request, timeout=12) as response:
+                      return response.status, dict(response.headers.items()), response.read().decode("utf-8", "replace")
+              except HTTPError as error:
+                  return error.code, dict(error.headers.items()), error.read().decode("utf-8", "replace")
 
-          status, headers = preflight("http://localhost:5173")
+          status, headers, body = preflight("http://localhost:5173")
           if status not in (200, 204) or headers.get("Access-Control-Allow-Origin") != "http://localhost:5173":
-              raise SystemExit(f"staging CORS preflight failed for local frontend: HTTP {status} {headers}")
+              raise SystemExit(f"staging CORS preflight failed for local frontend: HTTP {status} headers={headers} body={body}")
           if headers.get("Access-Control-Allow-Credentials", "").lower() != "true":
               raise SystemExit("staging CORS credentials header is missing")
           denied_status, denied_headers = preflight("https://unapproved-origin.example")
