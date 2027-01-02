@@ -233,7 +233,7 @@ describe("inventory collection pagination", () => {
       body: JSON.stringify({ name: "Laptop", quantity: 8, price: 250000, category_id: 2 }),
     }, env);
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ detail: "Internal server error" });
+    expect(await response.json()).toEqual({ detail: "Internal server error", request_id: expect.any(String) });
   });
 
 });
