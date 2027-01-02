@@ -850,3 +850,10 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 @media (prefers-reduced-motion: reduce) {
   .revenue-bar-fill { animation: none; }
 }
+
+
+/* Product media: keep thumbnails quiet, consistent and subordinate to inventory data. */
+.product-cell{display:flex;align-items:center;gap:10px;min-width:160px}
+.product-cell>span{display:grid;gap:4px;min-width:0}
+.product-thumb{width:42px;height:42px;flex:0 0 42px;object-fit:cover;border-radius:9px;background:var(--surface-soft);border:1px solid var(--line);box-shadow:var(--shadow-sm)}
+@media(max-width:520px){.product-thumb{width:38px;height:38px;flex-basis:38px}.product-cell{gap:8px}}
