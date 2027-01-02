@@ -122,6 +122,118 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
     if (admin) await admin.end();
   });
 
+  it("paginates products with continuation, preserves offset mode, and rejects cross-tenant cursors", async () => {
+    const suffix = crypto.randomUUID().replaceAll("-", "");
+    const inserted = await admin.query(
+      "INSERT INTO products(tenant_id, name, quantity, price, category_id) VALUES ($1, $2, 0, 100, $3), ($1, $4, 0, 100, $3), ($1, $5, 0, 100, $3) RETURNING id",
+      [tenantId, "Cursor product A " + suffix, "Cursor product B " + suffix, "Cursor product C " + suffix, categoryId],
+    );
+    const first = await request("/v2/products?pagination=cursor&limit=2");
+    expect(first.status).toBe(200);
+    const firstPage = await first.json() as { items: Array<{id:number}>; next_cursor: string | null; has_more: boolean };
+    expect(firstPage.items).toHaveLength(2);
+    expect(firstPage.has_more).toBe(true);
+    expect(firstPage.next_cursor).toBeTruthy();
+    expect(firstPage.items.map(row => row.id)).toEqual(
+      inserted.rows.map(row => Number(row.id)).sort((a,b) => b-a).slice(0,2),
+    );
+
+    const second = await request("/v2/products?pagination=cursor&limit=2&cursor=" + encodeURIComponent(firstPage.next_cursor!));
+    expect(second.status).toBe(200);
+    const secondPage = await second.json() as { items: Array<{id:number}>; next_cursor: string | null; has_more: boolean };
+    expect(secondPage.items).toHaveLength(1);
+    expect(secondPage.has_more).toBe(false);
+    expect(secondPage.next_cursor).toBeNull();
+
+    const offset = await request("/v2/products?skip=1&limit=2");
+    expect(offset.status).toBe(200);
+    expect(Array.isArray(await offset.json())).toBe(true);
+
+    authMock.identity.tenantId = otherTenantId;
+    const crossTenant = await request("/v2/products?pagination=cursor&limit=2&cursor=" + encodeURIComponent(firstPage.next_cursor!));
+    expect(crossTenant.status).toBe(422);
+    authMock.identity.tenantId = tenantId;
+  }, 30000);
+
+  it("paginates customers and suppliers with cursor continuation", async () => {
+    const suffix = crypto.randomUUID().replaceAll("-", "");
+    await admin.query(
+      "INSERT INTO customers(tenant_id, full_name, email) VALUES ($1,$2,$3),($1,$4,$5),($1,$6,$7)",
+      [tenantId, "Cursor Customer A " + suffix, "cursor-a-" + suffix + "@example.test",
+       "Cursor Customer B " + suffix, "cursor-b-" + suffix + "@example.test",
+       "Cursor Customer C " + suffix, "cursor-c-" + suffix + "@example.test"],
+    );
+    const customers = await request("/v2/customers?pagination=cursor&limit=2");
+    expect(customers.status).toBe(200);
+    const customerPage = await customers.json() as { items: unknown[]; next_cursor: string | null; has_more: boolean };
+    expect(customerPage.items).toHaveLength(2);
+    expect(customerPage.has_more).toBe(true);
+    const customerNext = await request("/v2/customers?pagination=cursor&limit=2&cursor=" + encodeURIComponent(customerPage.next_cursor!));
+    expect(customerNext.status).toBe(200);
+    expect((await customerNext.json() as {items: unknown[]}).items).toHaveLength(1);
+
+    await admin.query(
+      "INSERT INTO suppliers(tenant_id, name, email, phone) VALUES ($1,$2,$3,$4),($1,$5,$6,$7),($1,$8,$9,$10)",
+      [tenantId, "Cursor Supplier A " + suffix, "supplier-a-" + suffix + "@example.test", "+234800000001",
+       "Cursor Supplier B " + suffix, "supplier-b-" + suffix + "@example.test", "+234800000002",
+       "Cursor Supplier C " + suffix, "supplier-c-" + suffix + "@example.test", "+234800000003"],
+    );
+    const suppliers = await request("/v2/suppliers?pagination=cursor&limit=2");
+    expect(suppliers.status).toBe(200);
+    const supplierPage = await suppliers.json() as { items: unknown[]; next_cursor: string | null; has_more: boolean };
+    expect(supplierPage.items).toHaveLength(2);
+    expect(supplierPage.has_more).toBe(true);
+    const supplierNext = await request("/v2/suppliers?pagination=cursor&limit=2&cursor=" + encodeURIComponent(supplierPage.next_cursor!));
+    expect(supplierNext.status).toBe(200);
+    expect((await supplierNext.json() as {items: unknown[]}).items).toHaveLength(1);
+  }, 30000);
+
+  it("binds order cursors to the status filter and paginates orders", async () => {
+    const orderA = await createOrder();
+    const orderB = await createOrder();
+    const orderC = await createOrder();
+    await admin.query("UPDATE orders SET status='processing' WHERE tenant_id=$1 AND id=$2", [tenantId, orderC]);
+
+    const first = await request("/v2/orders?pagination=cursor&limit=1&status=pending");
+    expect(first.status).toBe(200);
+    const page = await first.json() as { items: unknown[]; next_cursor: string | null; has_more: boolean };
+    expect(page.items).toHaveLength(1);
+    expect(page.has_more).toBe(true);
+    const next = await request("/v2/orders?pagination=cursor&limit=1&status=pending&cursor=" + encodeURIComponent(page.next_cursor!));
+    expect(next.status).toBe(200);
+    expect((await next.json() as {items: unknown[]}).items).toHaveLength(1);
+
+    const wrongFilter = await request("/v2/orders?pagination=cursor&limit=1&status=processing&cursor=" + encodeURIComponent(page.next_cursor!));
+    expect(wrongFilter.status).toBe(422);
+    expect(orderA).not.toBe(orderB);
+  }, 30000);
+
+  it("uses the id tie-breaker for stock movements sharing the same timestamp", async () => {
+    const productId = await createProduct("Cursor stock movement product", 0);
+    const timestamp = "2027-01-01T00:00:00.000Z";
+    const inserted = await admin.query(
+      "INSERT INTO stock_movements(tenant_id, product_id, product_name, movement_type, quantity_change, reference_type, reference_id, note, created_at) VALUES ($1,$2,$3,'manual_adjustment',1,'product',$2,'cursor tie A',$4), ($1,$2,$3,'manual_adjustment',2,'product',$2,'cursor tie B',$4), ($1,$2,$3,'manual_adjustment',3,'product',$2,'cursor tie C',$4) RETURNING id",
+      [tenantId, productId, "Cursor stock movement product", timestamp],
+    );
+    const first = await request("/v2/stock-movements?pagination=cursor&limit=2&product_id=" + productId);
+    expect(first.status).toBe(200);
+    const page = await first.json() as { items: Array<{id:number}>; next_cursor: string | null; has_more: boolean };
+    expect(page.items).toHaveLength(2);
+    expect(page.has_more).toBe(true);
+    expect(page.items.map(row => row.id)).toEqual(
+      inserted.rows.map(row => Number(row.id)).sort((a,b) => b-a).slice(0,2),
+    );
+    const next = await request("/v2/stock-movements?pagination=cursor&limit=2&product_id=" + productId + "&cursor=" + encodeURIComponent(page.next_cursor!));
+    expect(next.status).toBe(200);
+    const finalPage = await next.json() as { items: Array<{id:number}>; next_cursor: string | null; has_more: boolean };
+    expect(finalPage.items).toHaveLength(1);
+    expect(finalPage.has_more).toBe(false);
+    expect(finalPage.next_cursor).toBeNull();
+
+    const wrongProduct = await request("/v2/stock-movements?pagination=cursor&limit=2&product_id=" + (productId + 1) + "&cursor=" + encodeURIComponent(page.next_cursor!));
+    expect(wrongProduct.status).toBe(422);
+  }, 30000);
+
   it("creates a product and its opening-stock ledger entry atomically", async () => {
     const productId = await createProduct("Opening ledger integration product", 5);
     const result = await admin.query(
