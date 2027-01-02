@@ -10,7 +10,7 @@ import { listProducts, createProduct, getProduct, updateProduct, listCategories,
 import { listOrders, createOrder, getOrder, addOrderItem, updateOrderItem, updateOrderStatus, listCustomerOrders, deleteOrder } from "./orders";
 import { initializePayment, verifyPayment, paystackWebhook, listPayments, getPayment } from "./payments";
 import { analyticsDashboard, salesHistory, productPerformance, businessRecommendations, customerPerformance, categoryPerformance, inventoryDepletionForecast, analyticsStockMovements, salesForecast } from "./analytics";
-import { createProductImageUpload, completeProductImageUpload, getProductImage, deleteProductImage } from "./storage";
+import { createProductImageUpload, completeProductImageUpload, getProductImage, deleteProductImage, listProductImages } from "./storage";
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
@@ -152,6 +152,7 @@ app.use("/v2/*", async (c, next) => {
 });
 
 app.get("/v2/products", listProducts);
+app.get("/v2/products/images", listProductImages);
 app.post("/v2/products", createProduct);
 app.get("/v2/products/:productId", getProduct);
 app.patch("/v2/products/:productId", updateProduct);
