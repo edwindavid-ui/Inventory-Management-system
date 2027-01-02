@@ -54,3 +54,35 @@ export interface Dashboard {
     orders_with_multiple_successful_payments: number;
   };
 }
+
+export interface OrderDetail {
+  order_id: number;
+  customer_id: number;
+  customer_name: string;
+  customer_email: string;
+  status: string;
+  payment_status: string;
+  items: Array<{
+    product_id: number;
+    product_name: string;
+    unit_price: number | string;
+    quantity: number;
+    subtotal: number | string;
+  }>;
+  total_amount: number | string;
+}
+
+export interface PaymentInitialization {
+  authorization_url: string;
+  access_code: string;
+  reference: string;
+  amount: number | string;
+  currency: "NGN";
+}
+
+export interface PaymentVerification {
+  reference: string;
+  status: string;
+  requires_refund?: boolean;
+  reason?: string;
+}
