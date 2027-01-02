@@ -97,6 +97,14 @@ function productIdFrom(c: Ctx) {
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
+export function productImageStorageStatus(c: Ctx) {
+  try {
+    return c.json({ product_images_enabled: Boolean(storageConfig(c.env)) });
+  } catch {
+    return c.json({ product_images_enabled: false });
+  }
+}
+
 export async function createProductImageUpload(c: Ctx) {
   if (!canWrite(c)) return c.json({ detail: "Insufficient role permissions" }, 403);
   const config = storageConfig(c.env);
