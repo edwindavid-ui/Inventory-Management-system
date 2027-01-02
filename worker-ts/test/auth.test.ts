@@ -44,19 +44,11 @@ describe("authentication edge protection", () => {
     expect(response.status).toBe(422);
     expect(limit).toHaveBeenCalledOnce();
   });
-  it("validates recovery email input without looking up an account", async () => {
-    const response = await app.request("/auth/recovery/request", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "not-an-email" }),
-    }, env({ AUTH_RATE_LIMITER: { limit: vi.fn().mockResolvedValue({ success: true }) } }));
-    expect(response.status).toBe(422);
-  });
-
-  it("rejects weak passwords on the recovery reset endpoint", async () => {
-    const response = await app.request("/auth/recovery/reset", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: "a".repeat(48), password: "short" }),
-    }, env({ AUTH_RATE_LIMITER: { limit: vi.fn().mockResolvedValue({ success: true }) } }));
-    expect(response.status).toBe(422);
+  it("does not expose deferred account-recovery endpoints", async () => {
+    const bindings = env({ AUTH_RATE_LIMITER: { limit: vi.fn().mockResolvedValue({ success: true }) } });
+    const request = await app.request("/auth/recovery/request", { method: "POST" }, bindings);
+    const reset = await app.request("/auth/recovery/reset", { method: "POST" }, bindings);
+    expect(request.status).toBe(404);
+    expect(reset.status).toBe(404);
   });
 });

@@ -1,9 +1,6 @@
 export interface Env {
   HYPERDRIVE: Hyperdrive;
   JWT_SECRET_KEY: string;
-  RESEND_API_KEY?: string;
-  AUTH_EMAIL_FROM?: string;
-  AUTH_APP_URL?: string;
   PAYSTACK_SECRET_KEY?: string;
   PAYSTACK_WEBHOOK_SECRET?: string;
   PAYSTACK_WEBHOOK_SECRET_PREVIOUS?: string;
