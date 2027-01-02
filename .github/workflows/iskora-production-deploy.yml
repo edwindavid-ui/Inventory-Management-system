@@ -5,7 +5,7 @@ on:
     branches:
       - rebuild/cloudflare-typescript-api
     paths:
-      - "worker-ts/wrangler.production.jsonc"
+      - "worker-ts/**"
       - ".github/workflows/iskora-production-deploy.yml"
 
 permissions:
@@ -45,40 +45,73 @@ jobs:
             exit 1
           fi
           npx wrangler deploy --config wrangler.production.jsonc
-      - name: Verify production health and database readiness
+      - name: Verify production health, database, CORS and security
         run: |
           set -euo pipefail
           python - <<'PY'
           import json
           import time
+          import urllib.error
           import urllib.request
 
-          base = "https://iskora-api.princendukaihe799.workers.dev"
-          for path, expected in (("/health", "ok"), ("/ready", "ready")):
+          BASE = "https://iskora-api.princendukaihe799.workers.dev"
+          ALLOWED = "https://iskora.pages.dev"
+          DENIED = "https://untrusted.example"
+          UA = "ISKORA-Production-Health-Check/1.0 (+https://github.com/edwindavid-ui/Inventory-Management-system)"
+
+          def request(path, method="GET", headers=None):
+              merged = {"Accept": "application/json", "User-Agent": UA}
+              merged.update(headers or {})
+              req = urllib.request.Request(BASE + path, method=method, headers=merged)
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as response:
+                      return response.status, dict(response.headers), response.read().decode(errors="replace")
+              except urllib.error.HTTPError as exc:
+                  return exc.code, dict(exc.headers), exc.read().decode(errors="replace")
+
+          def retry_health(path, expected):
               last_error = None
-              for attempt in range(8):
+              for _ in range(8):
                   try:
-                      req = urllib.request.Request(
-                          base + path,
-                          headers={
-                              "Accept": "application/json",
-                              "User-Agent": "ISKORA-Production-Health-Check/1.0 (+https://github.com/edwindavid-ui/Inventory-Management-system)",
-                          },
-                      )
-                      with urllib.request.urlopen(req, timeout=15) as response:
-                          raw = response.read().decode()
-                          payload = json.loads(raw)
-                          if response.status == 200 and payload.get("status") == expected:
-                              print(f"{path}: HTTP {response.status}; {payload}")
-                              break
-                          last_error = f"unexpected response: HTTP {response.status} {payload}"
+                      status, _, body = request(path)
+                      payload = json.loads(body)
+                      if status == 200 and payload.get("status") == expected:
+                          print(f"{path}: HTTP {status}; {payload}")
+                          return
+                      last_error = f"HTTP {status}; body={body[:1000]}"
                   except Exception as exc:
-                      if isinstance(exc, urllib.error.HTTPError):
-                          body = exc.read().decode(errors="replace")[:1000]
-                          last_error = f"HTTP {exc.code}; headers={dict(exc.headers)}; body={body}"
-                      else:
-                          last_error = repr(exc)
+                      last_error = repr(exc)
                   time.sleep(5)
-              else:
-                  raise SystemExit(f"Production verification failed for {path}: {last_error}")
+              raise SystemExit(f"Production verification failed for {path}: {last_error}")
+
+          retry_health("/health", "ok")
+          retry_health("/ready", "ready")
+
+          status, headers, body = request(
+              "/v2/products",
+              method="OPTIONS",
+              headers={
+                  "Origin": ALLOWED,
+                  "Access-Control-Request-Method": "GET",
+                  "Access-Control-Request-Headers": "authorization,content-type",
+              },
+          )
+          if status not in (200, 204) or headers.get("Access-Control-Allow-Origin") != ALLOWED:
+              raise SystemExit(f"Allowed CORS preflight failed: HTTP {status}; headers={headers}; body={body[:500]}")
+          print(f"CORS preflight: HTTP {status}; allowed origin confirmed")
+
+          status, headers, body = request("/v2/products", headers={"Origin": ALLOWED})
+          if status != 401 or headers.get("Access-Control-Allow-Origin") != ALLOWED:
+              raise SystemExit(f"Protected API/CORS check failed: HTTP {status}; headers={headers}; body={body[:500]}")
+          print("Protected endpoint: unauthenticated request correctly rejected with 401; allowed CORS origin confirmed")
+
+          status, headers, body = request("/v2/products", headers={"Origin": DENIED})
+          if status != 401 or headers.get("Access-Control-Allow-Origin") == DENIED:
+              raise SystemExit(f"Disallowed CORS origin check failed: HTTP {status}; headers={headers}; body={body[:500]}")
+          print("Disallowed CORS origin: no access granted; protected endpoint remains 401")
+
+          status, headers, _ = request("/health")
+          if status != 200 or headers.get("X-Content-Type-Options") != "nosniff" or headers.get("X-Frame-Options") != "DENY":
+              raise SystemExit(f"Security response headers missing: HTTP {status}; headers={headers}")
+          print("Security headers: nosniff and frame denial confirmed")
           PY
