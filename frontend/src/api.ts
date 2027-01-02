@@ -1,4 +1,4 @@
-import type { Dashboard, Identity, Order, Product, Session } from "./types";
+import type { Dashboard, Identity, Order, OrderDetail, PaymentInitialization, PaymentVerification, Product, Session } from "./types";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "https://inventory-management-api-v2-staging.princendukaihe799.workers.dev").replace(/\/$/, "");
 const REFRESH_KEY = "iskora.refresh.v1";
@@ -119,4 +119,7 @@ export const api = {
   dashboard: () => request<Dashboard>("/v2/analytics/dashboard"),
   products: async () => unwrapList(await request<PageResult<Product>>("/v2/products?limit=8")),
   orders: async () => unwrapList(await request<PageResult<Order>>("/v2/orders?limit=8")),
+  order: (orderId: number) => request<OrderDetail>(`/v2/orders/${orderId}`),
+  initializePayment: (orderId: number) => request<PaymentInitialization>("/v2/payments/initialize", { method: "POST", body: JSON.stringify({ order_id: orderId }) }),
+  verifyPayment: (reference: string) => request<PaymentVerification>(`/v2/payments/${encodeURIComponent(reference)}/verify`, { method: "POST" }),
 };
