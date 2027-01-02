@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { database } from "../src/db";
 import { amountToKobo } from "../src/payments";
-vi.mock("../src/db", () => ({ database: vi.fn() }));
+const dbMock = vi.hoisted(() => vi.fn());
+vi.mock("../src/db", () => ({ database: dbMock, createRequestDatabase: dbMock }));
 import app from "../src/index";
 
 describe("exact naira-to-kobo conversion", () => {
