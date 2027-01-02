@@ -240,4 +240,4 @@ export async function logoutSession(sql: ReturnType<typeof database>, userId: nu
   `;
 }
 
-export { auth as authRoutes };
+export { auth as authRoutes, hashPassword };
