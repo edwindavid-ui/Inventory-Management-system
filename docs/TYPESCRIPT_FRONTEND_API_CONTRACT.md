@@ -52,6 +52,8 @@ Send `Authorization: Bearer <access_token>` to authenticated routes. Access toke
 
 The backend derives tenant identity from the verified token and active membership. Never send `tenant_id` to choose a business. A user switching businesses must authenticate for the selected business context.
 
+Not exposed in this MVP: email verification, password-reset delivery, legacy-account claim, and subscription billing. These require separate email/billing workflows and are deliberately not fabricated under the $0 infrastructure constraint.
+
 ## Inventory and business records
 
 | Method | Path | Purpose |
@@ -136,7 +138,7 @@ Initialize body:
 
 The server calculates the amount from the order's items. Never send an amount or mark a payment successful from the client. Keep the returned `reference` if initialization times out and reconcile it through the verify route or wait for the signed webhook. Do not create another payment attempt simply because the browser did not receive a response.
 
-A verified charge against a cancelled order or a second successful charge can return `requires_refund: true`; this requires operational refund handling.
+A verified charge against a cancelled order or a second successful charge can return `requires_refund: true`; this requires operational refund handling.\n\nThere is no generic `Idempotency-Key` replay store for every mutation yet. Payment initialization is protected by the one-pending-payment-per-order constraint and webhook processing is idempotent. For other POST/PATCH requests, prevent duplicate submits in the UI and reconcile by refetching after an uncertain timeout rather than blindly retrying.
 
 ## Analytics and reporting
 
