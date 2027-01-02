@@ -9,7 +9,7 @@ export interface Env {
   APP_ENV: string;
   TRUST_PROXY_HEADERS?: string;
   AUTH_RATE_LIMITER?: { limit(input: { key: string }): Promise<{ success: boolean }> };
-  API_RATE_LIMITER?: { limit(input: { key: string }): Promise<{ success: boolean }> };
+  API_RATE_LIMITER?: { limit(input: { key: string; delta?: number }): Promise<{ success: boolean }> };
 }
 
 export interface Identity {
