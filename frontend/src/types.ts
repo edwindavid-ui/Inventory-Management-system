@@ -13,7 +13,7 @@ export interface AnalyticsSales{period:string;requested_days:number;results:Arra
 export interface ProductPerformance{products:Array<{product_id:number;product_name:string;units_sold:number;gross_sales:number}>}
 export interface CustomerPerformance{top_customers:Array<{customer_id:number;customer_name:string;customer_email:string;paid_orders:number;total_revenue:number;customer_type:string}>;repeat_customers_in_result:number}
 export interface CategoryPerformance{categories:Array<{category_id:number;category_name:string;units_sold:number;gross_sales:number}>}
-export interface Recommendation{type:string;severity:string;title:string;message:string;product_id?:number}
+export interface Recommendation{type:string;priority:"critical"|"high"|"medium"|"low";reason:string;product_id?:number;product_name?:string;current_quantity?:number;count?:number}
 export interface DepletionForecast{status:string;products:Array<{product_id:number;product_name:string;current_stock:number;units_sold_in_history:number;average_daily_demand:number;estimated_days_until_stockout:number|null;estimated_stockout_date:string|null;confidence:string}>;limitations:string[]}
 export interface SalesForecast{status:string;method?:string;confidence?:string;history_days:number;active_sales_days:number;horizon_days:number;forecast:Array<{date:string;expected_revenue:number;lower_estimate:number;upper_estimate:number}>|null;explanation?:string;limitations?:string[]}
 export interface PaymentInitialization{authorization_url:string;access_code:string;reference:string;amount:number|string;currency:"NGN"}
