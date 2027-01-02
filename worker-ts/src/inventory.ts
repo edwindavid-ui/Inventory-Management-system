@@ -475,7 +475,7 @@ export async function updateSupplier(c: Ctx) {
 
 
 export async function deleteProduct(c: Ctx) {
-  if (!canWrite(c)) return forbidden(c);
+  if (!["owner", "admin"].includes(c.get("identity").role)) return forbidden(c);
   const productId = Number(c.req.param("productId"));
   if (!Number.isSafeInteger(productId) || productId <= 0) return validationError(c, "Invalid product identifier");
   const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
@@ -511,7 +511,7 @@ export async function deleteProduct(c: Ctx) {
 }
 
 export async function deleteCategory(c: Ctx) {
-  if (!canWrite(c)) return forbidden(c);
+  if (!["owner", "admin"].includes(c.get("identity").role)) return forbidden(c);
   const categoryId = Number(c.req.param("categoryId"));
   if (!Number.isSafeInteger(categoryId) || categoryId <= 0) return validationError(c, "Invalid category identifier");
   const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
@@ -621,7 +621,7 @@ export async function listProductsBySupplier(c: Ctx) {
 }
 
 export async function deleteSupplier(c: Ctx) {
-  if (!canWrite(c)) return forbidden(c);
+  if (!["owner", "admin"].includes(c.get("identity").role)) return forbidden(c);
   const supplierId = Number(c.req.param("supplierId"));
   if (!Number.isSafeInteger(supplierId) || supplierId <= 0) return validationError(c, "Invalid supplier identifier");
   const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
@@ -653,7 +653,7 @@ export async function deleteSupplier(c: Ctx) {
 }
 
 export async function deleteCustomer(c: Ctx) {
-  if (!canWrite(c)) return forbidden(c);
+  if (!["owner", "admin"].includes(c.get("identity").role)) return forbidden(c);
   const customerId = Number(c.req.param("customerId"));
   if (!Number.isSafeInteger(customerId) || customerId <= 0) return validationError(c, "Invalid customer identifier");
   const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
