@@ -487,26 +487,29 @@ export async function deleteProduct(c: Ctx) {
     flags AS (
       SELECT
         EXISTS (SELECT 1 FROM stock_movements sm WHERE sm.tenant_id = ${tenantId} AND sm.product_id = ${productId}) AS has_movements,
-        EXISTS (SELECT 1 FROM order_items oi WHERE oi.tenant_id = ${tenantId} AND oi.product_id = ${productId}) AS has_order_items
+        EXISTS (SELECT 1 FROM order_items oi WHERE oi.tenant_id = ${tenantId} AND oi.product_id = ${productId}) AS has_order_items,
+        EXISTS (SELECT 1 FROM product_images pi WHERE pi.tenant_id = ${tenantId} AND pi.product_id = ${productId}) AS has_image
     ),
     deleted AS (
       DELETE FROM products p
       USING target t, flags f
       WHERE p.tenant_id = ${tenantId} AND p.id = t.id
-        AND NOT f.has_movements AND NOT f.has_order_items
+        AND NOT f.has_movements AND NOT f.has_order_items AND NOT f.has_image
       RETURNING p.id
     )
     SELECT
       (SELECT id FROM target) AS target_id,
       (SELECT id FROM deleted) AS deleted_id,
       flags.has_movements,
-      flags.has_order_items
+      flags.has_order_items,
+      flags.has_image
     FROM flags
   `);
   const result = rows[0];
   if (!result?.target_id) return c.json({ detail: "Product not found" }, 404);
   if (result.has_movements) return c.json({ detail: "Cannot delete a product with stock movement history" }, 409);
   if (result.has_order_items) return c.json({ detail: "Cannot delete a product that appears in existing orders" }, 409);
+  if (result.has_image) return c.json({ detail: "Delete the product image before deleting this product" }, 409);
   return c.json({ message: "Product deleted successfully" });
 }
 
