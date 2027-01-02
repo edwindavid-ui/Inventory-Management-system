@@ -381,3 +381,140 @@ export async function updateOrderStatus(c: Ctx) {
   if (!rows[0]) return c.json({ detail: "Order not found or transition is not permitted by payment and fulfilment rules" }, 409);
   return c.json(rows[0]);
 }
+
+
+export async function listCustomerOrders(c: Ctx) {
+  const customerId = Number(c.req.param("customerId"));
+  if (!Number.isSafeInteger(customerId) || customerId <= 0) {
+    return c.json({ detail: "Invalid customer identifier" }, 422);
+  }
+  const page = pagination(c, 10);
+  if (!page) return c.json({ detail: "Invalid pagination; limit must be between 1 and 100" }, 422);
+  const scope = JSON.stringify({ customer_id: customerId });
+  let afterId: number | null = null;
+  if (page.mode === "cursor" && page.token !== null) {
+    const cursor = await verifyCursor(c.env.JWT_SECRET_KEY, page.token, {
+      tenantId: c.get("identity").tenantId,
+      resource: "customer_orders",
+      scope,
+    });
+    if (!cursor || typeof cursor.p !== "number") {
+      return c.json({ detail: "Invalid or expired pagination cursor" }, 422);
+    }
+    afterId = cursor.p;
+  }
+
+  const rows = await tenantRows<any>(c, (sql, tenantId) => sql`
+    SELECT
+      o.id AS order_id,
+      o.customer_id,
+      o.customer_name,
+      o.customer_email,
+      o.status,
+      o.payment_status,
+      COALESCE(
+        json_agg(
+          json_build_object(
+            'product_id', oi.product_id,
+            'product_name', p.name,
+            'quantity', oi.quantity,
+            'unit_price', oi.unit_price,
+            'subtotal', oi.unit_price * oi.quantity
+          ) ORDER BY oi.id
+        ) FILTER (WHERE oi.id IS NOT NULL),
+        '[]'::json
+      ) AS items,
+      COALESCE(SUM(oi.unit_price * oi.quantity), 0) AS total_amount
+    FROM orders o
+    LEFT JOIN order_items oi
+      ON oi.tenant_id = o.tenant_id AND oi.order_id = o.id
+    LEFT JOIN products p
+      ON p.tenant_id = oi.tenant_id AND p.id = oi.product_id
+    WHERE o.tenant_id = ${tenantId}
+      AND o.customer_id = ${customerId}
+      AND (${afterId}::bigint IS NULL OR o.id < ${afterId})
+    GROUP BY o.id, o.customer_id, o.customer_name, o.customer_email, o.status, o.payment_status
+    ORDER BY o.id DESC
+    LIMIT ${page.limit + 1}
+  `);
+
+  if (page.mode === "offset") {
+    const offsetRows = await tenantRows<any>(c, (sql, tenantId) => sql`
+      SELECT
+        o.id AS order_id, o.customer_id, o.customer_name, o.customer_email,
+        o.status, o.payment_status,
+        COALESCE(json_agg(json_build_object(
+          'product_id', oi.product_id, 'product_name', p.name,
+          'quantity', oi.quantity, 'unit_price', oi.unit_price,
+          'subtotal', oi.unit_price * oi.quantity
+        ) ORDER BY oi.id) FILTER (WHERE oi.id IS NOT NULL), '[]'::json) AS items,
+        COALESCE(SUM(oi.unit_price * oi.quantity), 0) AS total_amount
+      FROM orders o
+      LEFT JOIN order_items oi ON oi.tenant_id=o.tenant_id AND oi.order_id=o.id
+      LEFT JOIN products p ON p.tenant_id=oi.tenant_id AND p.id=oi.product_id
+      WHERE o.tenant_id=${tenantId} AND o.customer_id=${customerId}
+      GROUP BY o.id, o.customer_id, o.customer_name, o.customer_email, o.status, o.payment_status
+      ORDER BY o.id DESC LIMIT ${page.limit} OFFSET ${page.skip}
+    `);
+    const customer = await tenantRows<any>(c, (sql, tenantId) => sql`
+      SELECT id FROM customers WHERE tenant_id=${tenantId} AND id=${customerId}
+    `);
+    if (!customer[0]) return c.json({ detail: "Customer not found" }, 404);
+    return c.json(offsetRows);
+  }
+
+  const customer = await tenantRows<any>(c, (sql, tenantId) => sql`
+    SELECT id FROM customers WHERE tenant_id=${tenantId} AND id=${customerId}
+  `);
+  if (!customer[0]) return c.json({ detail: "Customer not found" }, 404);
+
+  const hasMore = rows.length > page.limit;
+  const items = hasMore ? rows.slice(0, page.limit) : rows;
+  const last = items[items.length - 1];
+  const nextCursor = hasMore && last
+    ? await signCursor(c.env.JWT_SECRET_KEY, {
+        v: 1, t: c.get("identity").tenantId, r: "customer_orders", s: scope, p: Number(last.order_id),
+      })
+    : null;
+  return c.json({ items, next_cursor: nextCursor, has_more: hasMore });
+}
+
+export async function deleteOrder(c: Ctx) {
+  if (![ "owner", "admin", "manager" ].includes(c.get("identity").role)) {
+    return c.json({ detail: "Insufficient role permissions" }, 403);
+  }
+  const orderId = Number(c.req.param("orderId"));
+  if (!Number.isSafeInteger(orderId) || orderId <= 0) {
+    return c.json({ detail: "Invalid order identifier" }, 422);
+  }
+  const rows = await tenantRows<any>(c, (sql, tenantId) => sql`
+    WITH target AS MATERIALIZED (
+      SELECT id, status FROM orders
+      WHERE tenant_id = ${tenantId} AND id = ${orderId}
+      FOR UPDATE
+    ),
+    flags AS (
+      SELECT
+        EXISTS (SELECT 1 FROM order_items oi WHERE oi.tenant_id = ${tenantId} AND oi.order_id = ${orderId}) AS has_items,
+        EXISTS (SELECT 1 FROM payment_transactions pt WHERE pt.tenant_id = ${tenantId} AND pt.order_id = ${orderId}) AS has_payments
+    ),
+    deleted AS (
+      DELETE FROM orders o
+      USING target t, flags f
+      WHERE o.tenant_id = ${tenantId} AND o.id = t.id
+        AND t.status = 'pending' AND NOT f.has_items AND NOT f.has_payments
+      RETURNING o.id
+    )
+    SELECT (SELECT id FROM target) AS target_id,
+           (SELECT status FROM target) AS order_status,
+           (SELECT id FROM deleted) AS deleted_id,
+           flags.has_items, flags.has_payments
+    FROM flags
+  `);
+  const result = rows[0];
+  if (!result?.target_id) return c.json({ detail: "Order not found" }, 404);
+  if (result.order_status !== "pending") return c.json({ detail: "Cannot delete an order that is not pending" }, 409);
+  if (result.has_items) return c.json({ detail: "Cannot delete an order containing items" }, 409);
+  if (result.has_payments) return c.json({ detail: "Cannot delete an order with payment history" }, 409);
+  return c.json({ message: "Order deleted successfully" });
+}
