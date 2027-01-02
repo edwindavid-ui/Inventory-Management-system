@@ -21,4 +21,4 @@ export interface Identity {
 
 import type { SqlTag } from "./db";
 
-export type AppVariables = { identity: Identity; db: SqlTag };
+export type AppVariables = { identity: Identity; db: SqlTag; requestId: string };
