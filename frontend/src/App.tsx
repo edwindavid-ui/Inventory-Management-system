@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import { api, clearSession, hasSessionHint, login, logout, register, restoreSession, ApiError } from "./api";
 import type { Dashboard, Identity, Order, Product } from "./types";
 
@@ -17,7 +18,7 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const submit = async (event: React.FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault(); setBusy(true); setError("");
     try {
       if (mode === "register") {
