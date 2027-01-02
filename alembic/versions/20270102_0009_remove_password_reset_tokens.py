@@ -12,7 +12,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.drop_table("password_reset_tokens", if_exists=True)
+    op.execute("DROP TABLE IF EXISTS password_reset_tokens")
 
 
 def downgrade() -> None:
