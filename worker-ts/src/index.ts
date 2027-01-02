@@ -8,7 +8,7 @@ import { memberRoutes } from "./members";
 import { z } from "zod";
 import { listProducts, createProduct, getProduct, updateProduct, listCategories, createCategory, listCustomers, createCustomer, getCustomer, updateCustomer, listSuppliers, createSupplier, getSupplier, updateSupplier, adjustStock, listStockMovements, deleteProduct, deleteCategory, listProductsByCategory, listProductsBySupplier, deleteSupplier, deleteCustomer } from "./inventory";
 import { listOrders, createOrder, getOrder, addOrderItem, updateOrderItem, updateOrderStatus, listCustomerOrders, deleteOrder } from "./orders";
-import { initializePayment, verifyPayment, paystackWebhook } from "./payments";
+import { initializePayment, verifyPayment, paystackWebhook, listPayments, getPayment } from "./payments";
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
@@ -118,6 +118,8 @@ app.delete("/v2/orders/:orderId", deleteOrder);
 app.post("/v2/orders/:orderId/items", addOrderItem);
 app.patch("/v2/orders/:orderId/items/:itemId", updateOrderItem);
 app.patch("/v2/orders/:orderId/status", updateOrderStatus);
+app.get("/v2/payments", listPayments);
+app.get("/v2/payments/:transactionId", getPayment);
 app.post("/v2/payments/initialize", initializePayment);
 app.post("/v2/payments/:reference/verify", verifyPayment);
 
