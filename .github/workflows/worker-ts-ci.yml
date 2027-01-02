@@ -81,6 +81,9 @@ jobs:
           if [ -n "$PAYSTACK_WEBHOOK_SECRET_PREVIOUS" ]; then
             printf '%s' "$PAYSTACK_WEBHOOK_SECRET_PREVIOUS" | npx wrangler secret put PAYSTACK_WEBHOOK_SECRET_PREVIOUS --config wrangler.jsonc
           fi
+          if [ -z "$PAYSTACK_SECRET_KEY" ] || [ -z "$PAYSTACK_WEBHOOK_SECRET" ]; then
+            echo "::warning::Staging Paystack secrets are incomplete; payment initialization and webhook verification cannot be fully tested until STAGING_PAYSTACK_SECRET_KEY and STAGING_PAYSTACK_WEBHOOK_SECRET are configured."
+          fi
           npm run deploy
           echo "deployed=true" >> "$GITHUB_OUTPUT"
 
