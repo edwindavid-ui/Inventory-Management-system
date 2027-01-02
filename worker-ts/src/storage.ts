@@ -23,8 +23,12 @@ function storageConfig(env: Env) {
   const { B2_ENDPOINT, B2_REGION, B2_BUCKET, B2_KEY_ID, B2_APPLICATION_KEY } = env;
   if (!B2_ENDPOINT || !B2_REGION || !B2_BUCKET || !B2_KEY_ID || !B2_APPLICATION_KEY) return null;
   const endpoint = new URL(B2_ENDPOINT);
-  if (endpoint.protocol !== "https:" || endpoint.pathname !== "/" || endpoint.search || endpoint.hash) {
-    throw new Error("B2_ENDPOINT must be an HTTPS S3 endpoint without a path");
+  if (endpoint.protocol !== "https:" || endpoint.pathname !== "/" || endpoint.search || endpoint.hash ||
+      endpoint.hostname !== `s3.${B2_REGION}.backblazeb2.com`) {
+    throw new Error("B2_ENDPOINT must match the HTTPS S3 endpoint and region shown for this B2 bucket");
+  }
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(B2_BUCKET)) {
+    throw new Error("B2_BUCKET is not a valid bucket name");
   }
   return { endpoint, region: B2_REGION, bucket: B2_BUCKET, keyId: B2_KEY_ID, secret: B2_APPLICATION_KEY };
 }
