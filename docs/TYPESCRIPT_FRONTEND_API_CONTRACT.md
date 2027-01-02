@@ -138,7 +138,9 @@ Initialize body:
 
 The server calculates the amount from the order's items. Never send an amount or mark a payment successful from the client. Keep the returned `reference` if initialization times out and reconcile it through the verify route or wait for the signed webhook. Do not create another payment attempt simply because the browser did not receive a response.
 
-A verified charge against a cancelled order or a second successful charge can return `requires_refund: true`; this requires operational refund handling.\n\nThere is no generic `Idempotency-Key` replay store for every mutation yet. Payment initialization is protected by the one-pending-payment-per-order constraint and webhook processing is idempotent. For other POST/PATCH requests, prevent duplicate submits in the UI and reconcile by refetching after an uncertain timeout rather than blindly retrying.
+A verified charge against a cancelled order or a second successful charge can return `requires_refund: true`; this requires operational refund handling.
+
+There is no generic `Idempotency-Key` replay store for every mutation yet. Payment initialization is protected by the one-pending-payment-per-order constraint and webhook processing is idempotent. For other POST/PATCH requests, prevent duplicate submits in the UI and reconcile by refetching after an uncertain timeout rather than blindly retrying.
 
 ## Analytics and reporting
 
