@@ -215,6 +215,8 @@ Responses use JSON with a `detail` field for errors.
 - Responses currently use `Cache-Control: no-store`; the frontend should not assume browser/shared caching. No Redis or paid cache/queue service is required for this contract.
 - The staging Worker uses Cloudflare Smart Placement so Cloudflare can move database-heavy execution closer to the upstream when traffic data supports it; this is automatic and may take time to analyze traffic.
 - The Worker adds `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a restrictive `Permissions-Policy`, and HSTS on HTTPS responses.
+- Responses include `X-Request-ID` for support/debug correlation. Include it when reporting an API failure; do not put secrets in it.
+- Mutating API requests with a declared `Content-Length` above 1 MiB are rejected with `413`. Keep request payloads compact.
 - Authentication endpoints use an approximate Cloudflare rate limit of 10 attempts per minute per source IP. Authenticated API requests use an approximate 120 weighted units per minute per tenant/user: ordinary reads cost 1, writes cost 2, analytics reads cost 4, and payment initialization costs 5. Both are location-local edge defenses, not globally strict quotas; do not treat them as the only abuse-control layer.
 - CORS is restricted by the Worker environment's `CORS_ALLOWED_ORIGINS`.
 - Do not expose secrets, tokens, Paystack keys or tenant identifiers in logs or client-side bundles.
