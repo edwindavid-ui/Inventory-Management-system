@@ -33,7 +33,7 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void }) {
 
   return <main className="auth-layout">
     <section className="auth-story">
-      <div className="brand brand-light"><span className="brand-mark">S</span><span>stockroom</span></div>
+      <div className="brand brand-light"><span className="brand-mark">I</span><span>ISKORA</span></div>
       <div className="story-copy">
         <span className="eyebrow">INVENTORY, MADE CLEAR</span>
         <h1>Your business,<br /><em>in good order.</em></h1>
@@ -43,7 +43,7 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void }) {
     </section>
     <section className="auth-panel">
       <div className="auth-card">
-        <div className="mobile-brand brand"><span className="brand-mark">S</span><span>stockroom</span></div>
+        <div className="mobile-brand brand"><span className="brand-mark">I</span><span>ISKORA</span></div>
         <div className="auth-heading"><span className="eyebrow">{mode === "login" ? "WELCOME BACK" : "GET STARTED"}</span><h2>{mode === "login" ? "Sign in to your workspace" : "Create your workspace"}</h2><p>{mode === "login" ? "Enter your business details to continue." : "Set up your business and owner account."}</p></div>
         <form onSubmit={submit} className="form-stack">
           {mode === "register" && <label>Business name<input required minLength={2} maxLength={160} value={businessName} onChange={e => setBusinessName(e.target.value)} placeholder="e.g. Acme Stores" /></label>}
@@ -90,7 +90,7 @@ function AppShell({ identity, onLogout }: { identity: Identity; onLogout: () => 
   const title = view === "overview" ? "Overview" : view === "inventory" ? "Inventory" : "Orders";
   return <div className="app-frame">
     <aside className="sidebar">
-      <div className="brand"><span className="brand-mark">S</span><span>stockroom</span></div>
+      <div className="brand"><span className="brand-mark">I</span><span>ISKORA</span></div>
       <div className="workspace-chip"><span className="workspace-avatar">{identity.user.email.slice(0,1).toUpperCase()}</span><span><strong>My workspace</strong><small>{identity.user.email}</small></span><span className="chevron">⌄</span></div>
       <span className="nav-caption">WORKSPACE</span>
       <nav className="main-nav" aria-label="Main navigation">
@@ -118,7 +118,7 @@ function AppShell({ identity, onLogout }: { identity: Identity; onLogout: () => 
 
 function Overview({ dashboard, products, orders, onInventory }: { dashboard: Dashboard | null; products: Product[]; orders: Order[]; onInventory: () => void }) {
   return <>
-    <div className="welcome-row"><div className="welcome-copy"><span className="eyebrow">YOUR BUSINESS AT A GLANCE</span><h2>A clearer view of what’s moving.</h2><p>Here’s what’s happening across your workspace today.</p><button className="button button-secondary welcome-action" onClick={onInventory}>View inventory <span>↗</span></button></div><div className="stockroom-scene" aria-hidden="true"><div className="scene-glow" /><div className="scene-orbit scene-orbit-one" /><div className="scene-orbit scene-orbit-two" /><div className="scene-cube scene-cube-back" /><div className="scene-cube scene-cube-front"><span /></div><div className="scene-base" /></div></div>
+    <div className="welcome-row"><div className="welcome-copy"><span className="eyebrow">YOUR BUSINESS AT A GLANCE</span><h2>A clearer view of what’s moving.</h2><p>Here’s what’s happening across your workspace today.</p><button className="button button-secondary welcome-action" onClick={onInventory}>View inventory <span>↗</span></button></div><div className="ISKORA-scene" aria-hidden="true"><div className="scene-glow" /><div className="scene-orbit scene-orbit-one" /><div className="scene-orbit scene-orbit-two" /><div className="scene-cube scene-cube-back" /><div className="scene-cube scene-cube-front"><span /></div><div className="scene-base" /></div></div>
     <section className="metric-grid">
       <Metric label="Today's revenue" value={money(dashboard?.today.revenue ?? 0)} note="Successful payments only" icon="↗" />
       <Metric label="Products in catalogue" value={String(dashboard?.inventory.product_count ?? 0)} note="Across your inventory" icon="▦" />
@@ -171,6 +171,6 @@ export default function App() {
     return () => { active = false; };
   }, [establish]);
   const signOut = useCallback(() => { void logout(); setIdentity(null); }, []);
-  if (checking) return <div className="boot-screen"><span className="brand-mark">S</span><p>Opening your workspace…</p></div>;
+  if (checking) return <div className="boot-screen"><span className="brand-mark">I</span><p>Opening your workspace…</p></div>;
   return identity ? <AppShell identity={identity} onLogout={signOut} /> : <AuthScreen onAuthenticated={() => { setChecking(true); void establish(); }} />;
 }
