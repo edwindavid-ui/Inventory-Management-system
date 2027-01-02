@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Context } from "hono";
 import type { AppVariables, Env } from "./env";
 import { database } from "./db";
+import { signCursor, verifyCursor, type CursorPayload } from "./pagination";
 
 type Ctx = Context<{ Bindings: Env; Variables: AppVariables }>;
 const productInput = z.object({
@@ -41,25 +42,85 @@ function validationError(c: Ctx, message: string) {
   return c.json({ detail: message }, 422);
 }
 
-function parsePagination(c: Ctx): { skip: number; limit: number } | null {
+type PageRequest =
+  | { mode: "offset"; skip: number; limit: number }
+  | { mode: "cursor"; limit: number; token: string | null };
+
+function parsePagination(c: Ctx): PageRequest | null {
+  const mode = c.req.query("pagination");
   const rawSkip = c.req.query("skip");
   const rawLimit = c.req.query("limit");
-  const skip = rawSkip === undefined ? 0 : Number(rawSkip);
   const limit = rawLimit === undefined ? 50 : Number(rawLimit);
-  if (!Number.isSafeInteger(skip) || skip < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
-    return null;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) return null;
+  if (mode === "cursor") {
+    if (rawSkip !== undefined) return null;
+    return { mode, limit, token: c.req.query("cursor") ?? null };
   }
-  return { skip, limit };
+  if (mode !== undefined || c.req.query("cursor") !== undefined) return null;
+  const skip = rawSkip === undefined ? 0 : Number(rawSkip);
+  if (!Number.isSafeInteger(skip) || skip < 0) return null;
+  return { mode: "offset", skip, limit };
+}
+
+async function cursorPage(
+  c: Ctx,
+  page: PageRequest,
+  resource: string,
+  scope: string,
+  positionKind: "id" | "stock",
+): Promise<{ cursor: CursorPayload | null; error: boolean }> {
+  if (page.mode !== "cursor" || !page.token) return { cursor: null, error: false };
+  const cursor = await verifyCursor(c.env.JWT_SECRET_KEY, page.token, {
+    tenantId: c.get("identity").tenantId,
+    resource,
+    scope,
+  });
+  if (!cursor || (positionKind === "id" && typeof cursor.p !== "number") ||
+      (positionKind === "stock" && typeof cursor.p !== "object")) return { cursor: null, error: true };
+  return { cursor, error: false };
+}
+
+async function cursorResponse(
+  c: Ctx,
+  rows: any[],
+  page: PageRequest,
+  resource: string,
+  scope: string,
+): Promise<Response> {
+  const hasMore = rows.length > page.limit;
+  const items = hasMore ? rows.slice(0, page.limit) : rows;
+  let nextCursor: string | null = null;
+  if (hasMore && items.length) {
+    const last = items[items.length - 1];
+    const position = resource === "stock_movements"
+      ? { created_at: new Date(last.created_at).toISOString(), id: Number(last.id) }
+      : Number(last.id);
+    nextCursor = await signCursor(c.env.JWT_SECRET_KEY, {
+      v: 1, t: c.get("identity").tenantId, r: resource, s: scope, p: position,
+    });
+  }
+  return c.json({ items, next_cursor: nextCursor, has_more: hasMore });
 }
 
 export async function listProducts(c: Ctx) {
   const page = parsePagination(c);
   if (!page) return validationError(c, "Invalid pagination; skip must be non-negative and limit must be between 1 and 100");
-  const { skip, limit } = page;
+  if (page.mode === "cursor") {
+    const checked = await cursorPage(c, page, "products", "{}", "id");
+    if (checked.error) return validationError(c, "Invalid or expired pagination cursor");
+    const afterId = checked.cursor?.p ?? null;
+    const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+      SELECT id, name, quantity, price, category_id, supplier_id
+      FROM products WHERE tenant_id = ${tenantId}
+        AND (${afterId}::bigint IS NULL OR id < ${afterId})
+      ORDER BY id DESC LIMIT ${page.limit + 1}
+    `);
+    return cursorResponse(c, rows, page, "products", "{}");
+  }
   const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
     SELECT id, name, quantity, price, category_id, supplier_id
     FROM products WHERE tenant_id = ${tenantId}
-    ORDER BY id DESC LIMIT ${limit} OFFSET ${skip}
+    ORDER BY id DESC LIMIT ${page.limit} OFFSET ${page.skip}
   `);
   return c.json(rows);
 }
@@ -133,10 +194,20 @@ export async function createCategory(c: Ctx) {
 export async function listCustomers(c: Ctx) {
   const page = parsePagination(c);
   if (!page) return validationError(c, "Invalid pagination; skip must be non-negative and limit must be between 1 and 100");
-  const { skip, limit } = page;
+  if (page.mode === "cursor") {
+    const checked = await cursorPage(c, page, "customers", "{}", "id");
+    if (checked.error) return validationError(c, "Invalid or expired pagination cursor");
+    const afterId = checked.cursor?.p ?? null;
+    const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+      SELECT id, full_name, email, phone, address FROM customers
+      WHERE tenant_id = ${tenantId} AND (${afterId}::bigint IS NULL OR id < ${afterId})
+      ORDER BY id DESC LIMIT ${page.limit + 1}
+    `);
+    return cursorResponse(c, rows, page, "customers", "{}");
+  }
   const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
     SELECT id, full_name, email, phone, address FROM customers
-    WHERE tenant_id = ${tenantId} ORDER BY id DESC LIMIT ${limit} OFFSET ${skip}
+    WHERE tenant_id = ${tenantId} ORDER BY id DESC LIMIT ${page.limit} OFFSET ${page.skip}
   `);
   return c.json(rows);
 }
@@ -194,17 +265,31 @@ export async function adjustStock(c: Ctx) {
 }
 
 export async function listStockMovements(c: Ctx) {
-  const skipRaw = c.req.query("skip");
-  const limitRaw = c.req.query("limit");
-  const skip = skipRaw === undefined ? 0 : Number(skipRaw);
-  const limit = limitRaw === undefined ? 50 : Number(limitRaw);
-  if (!Number.isSafeInteger(skip) || skip < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
-    return validationError(c, "Invalid pagination; limit must be between 1 and 100");
-  }
+  const page = parsePagination(c);
+  if (!page) return validationError(c, "Invalid pagination; skip must be non-negative and limit must be between 1 and 100");
   const productRaw = c.req.query("product_id");
   const productId = productRaw === undefined ? null : Number(productRaw);
   if (productRaw !== undefined && (!Number.isSafeInteger(productId) || (productId as number) <= 0)) {
     return validationError(c, "Invalid product_id");
+  }
+  const scope = JSON.stringify({ product_id: productId });
+  if (page.mode === "cursor") {
+    const checked = await cursorPage(c, page, "stock_movements", scope, "stock");
+    if (checked.error) return validationError(c, "Invalid or expired pagination cursor");
+    const position = checked.cursor?.p;
+    const afterCreatedAt = typeof position === "object" ? position.created_at : null;
+    const afterId = typeof position === "object" ? position.id : null;
+    const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+      SELECT id, product_id, product_name, movement_type, quantity_change,
+             reference_type, reference_id, note, created_at
+      FROM stock_movements
+      WHERE tenant_id = ${tenantId}
+        AND (${productId}::bigint IS NULL OR product_id = ${productId})
+        AND (${afterCreatedAt}::timestamptz IS NULL OR (created_at, id) < (${afterCreatedAt}::timestamptz, ${afterId}::bigint))
+      ORDER BY created_at DESC, id DESC
+      LIMIT ${page.limit + 1}
+    `);
+    return cursorResponse(c, rows, page, "stock_movements", scope);
   }
   const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
     SELECT id, product_id, product_name, movement_type, quantity_change,
@@ -213,7 +298,7 @@ export async function listStockMovements(c: Ctx) {
     WHERE tenant_id = ${tenantId}
       AND (${productId}::bigint IS NULL OR product_id = ${productId})
     ORDER BY created_at DESC, id DESC
-    LIMIT ${limit} OFFSET ${skip}
+    LIMIT ${page.limit} OFFSET ${page.skip}
   `);
   return c.json(rows);
 }
@@ -311,6 +396,17 @@ export async function updateCustomer(c: Ctx) {
 export async function listSuppliers(c: Ctx) {
   const page = parsePagination(c);
   if (!page) return validationError(c, "Invalid pagination; skip must be non-negative and limit must be between 1 and 100");
+  if (page.mode === "cursor") {
+    const checked = await cursorPage(c, page, "suppliers", "{}", "id");
+    if (checked.error) return validationError(c, "Invalid or expired pagination cursor");
+    const afterId = checked.cursor?.p ?? null;
+    const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+      SELECT id, name, email, phone, address FROM suppliers
+      WHERE tenant_id = ${tenantId} AND (${afterId}::bigint IS NULL OR id < ${afterId})
+      ORDER BY id DESC LIMIT ${page.limit + 1}
+    `);
+    return cursorResponse(c, rows, page, "suppliers", "{}");
+  }
   const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
     SELECT id, name, email, phone, address FROM suppliers
     WHERE tenant_id = ${tenantId} ORDER BY id DESC LIMIT ${page.limit} OFFSET ${page.skip}
