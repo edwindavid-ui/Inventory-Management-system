@@ -41,6 +41,18 @@ app.use("*", async (c, next) => {
   })(c, next);
 });
 
+app.use("*", async (c, next) => {
+  await next();
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("X-Frame-Options", "DENY");
+  c.header("Referrer-Policy", "no-referrer");
+  c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  c.header("Cache-Control", "no-store");
+  if (new URL(c.req.url).protocol === "https:") {
+    c.header("Strict-Transport-Security", "max-age=31536000");
+  }
+});
+
 // A lazy SQL client is scoped to this request, never shared across invocations.
 app.use("*", async (c, next) => {
   const sql = requestDatabase(c.env);
