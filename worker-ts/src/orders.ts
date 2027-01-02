@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Context } from "hono";
 import type { AppVariables, Env } from "./env";
 import { database } from "./db";
+import { signCursor, verifyCursor } from "./pagination";
 
 type Ctx = Context<{ Bindings: Env; Variables: AppVariables }>;
 const createOrderSchema = z.object({ customer_id: z.number().int().positive() });
@@ -17,13 +18,24 @@ async function tenantRows<T>(c: Ctx, query: (sql: ReturnType<typeof database>, t
   return (results[1] ?? []) as T[];
 }
 
-function pagination(c: Ctx, defaultLimit = 10): { skip: number; limit: number } | null {
+type OrderPage =
+  | { mode: "offset"; skip: number; limit: number }
+  | { mode: "cursor"; limit: number; token: string | null };
+
+function pagination(c: Ctx, defaultLimit = 10): OrderPage | null {
+  const mode = c.req.query("pagination");
   const rawSkip = c.req.query("skip");
   const rawLimit = c.req.query("limit");
-  const skip = rawSkip === undefined ? 0 : Number(rawSkip);
   const limit = rawLimit === undefined ? defaultLimit : Number(rawLimit);
-  if (!Number.isSafeInteger(skip) || skip < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) return null;
-  return { skip, limit };
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) return null;
+  if (mode === "cursor") {
+    if (rawSkip !== undefined) return null;
+    return { mode, limit, token: c.req.query("cursor") ?? null };
+  }
+  if (mode !== undefined || c.req.query("cursor") !== undefined) return null;
+  const skip = rawSkip === undefined ? 0 : Number(rawSkip);
+  if (!Number.isSafeInteger(skip) || skip < 0) return null;
+  return { mode: "offset", skip, limit };
 }
 
 export async function listOrders(c: Ctx) {
@@ -32,11 +44,43 @@ export async function listOrders(c: Ctx) {
   const rawStatus = c.req.query("status");
   const status = rawStatus === undefined ? undefined : statusSchema.safeParse(rawStatus.toLowerCase());
   if (status && !status.success) return c.json({ detail: "Invalid order status" }, 422);
+  const statusFilter = status?.success ? status.data : null;
+  const scope = JSON.stringify({ status: statusFilter });
+  if (page.mode === "cursor") {
+    let afterId: number | null = null;
+    if (page.token !== null) {
+      const cursor = await verifyCursor(c.env.JWT_SECRET_KEY, page.token, {
+        tenantId: c.get("identity").tenantId, resource: "orders", scope,
+      });
+      if (!cursor || typeof cursor.p !== "number") {
+        return c.json({ detail: "Invalid or expired pagination cursor" }, 422);
+      }
+      afterId = cursor.p;
+    }
+    const rows = await tenantRows<any[]>(c, (sql, tenantId) => sql`
+      SELECT id, customer_id, customer_name, customer_email, status, payment_status
+      FROM orders
+      WHERE tenant_id = ${tenantId}
+        AND (${statusFilter}::text IS NULL OR status = ${statusFilter})
+        AND (${afterId}::bigint IS NULL OR id < ${afterId})
+      ORDER BY id DESC
+      LIMIT ${page.limit + 1}
+    `);
+    const hasMore = rows.length > page.limit;
+    const items = hasMore ? rows.slice(0, page.limit) : rows;
+    const last = items[items.length - 1];
+    const nextCursor = hasMore && last
+      ? await signCursor(c.env.JWT_SECRET_KEY, {
+          v: 1, t: c.get("identity").tenantId, r: "orders", s: scope, p: Number(last.id),
+        })
+      : null;
+    return c.json({ items, next_cursor: nextCursor, has_more: hasMore });
+  }
   const rows = await tenantRows<any[]>(c, (sql, tenantId) => sql`
     SELECT id, customer_id, customer_name, customer_email, status, payment_status
     FROM orders
     WHERE tenant_id = ${tenantId}
-      AND (${status?.success ? status.data : null}::text IS NULL OR status = ${status?.success ? status.data : null})
+      AND (${statusFilter}::text IS NULL OR status = ${statusFilter})
     ORDER BY id DESC
     LIMIT ${page.limit} OFFSET ${page.skip}
   `);
