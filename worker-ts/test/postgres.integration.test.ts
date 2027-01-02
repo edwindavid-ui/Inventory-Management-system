@@ -311,6 +311,62 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
     expect(deleteCustomerWithOrder.status).toBe(409);
   }, 30000);
 
+  it("returns customer order history and tenant-scoped payment history, and guards order deletion", async () => {
+    const suffix = crypto.randomUUID().replaceAll("-", "");
+    const customer = await admin.query(
+      "INSERT INTO customers(tenant_id, full_name, email) VALUES ($1,$2,$3) RETURNING id",
+      [tenantId, "History customer " + suffix, "history-" + suffix + "@example.test"],
+    );
+    const customerIdForHistory = Number(customer.rows[0].id);
+    const product = await admin.query(
+      "INSERT INTO products(tenant_id, name, quantity, price, category_id) VALUES ($1,$2,5,100,$3) RETURNING id",
+      [tenantId, "History product " + suffix, categoryId],
+    );
+    const productIdForHistory = Number(product.rows[0].id);
+
+    const orders = await admin.query(
+      "INSERT INTO orders(tenant_id, customer_id, customer_name, customer_email, status, payment_status) VALUES ($1,$2,$3,$4,'pending','unpaid'),($1,$2,$3,$4,'pending','unpaid'),($1,$2,$3,$4,'processing','unpaid') RETURNING id,status",
+      [tenantId, customerIdForHistory, "History customer", "history-" + suffix + "@example.test"],
+    );
+    const orderIds = orders.rows.map(row => Number(row.id));
+    await admin.query(
+      "INSERT INTO order_items(tenant_id, order_id, product_id, quantity, unit_price) VALUES ($1,$2,$3,1,100)",
+      [tenantId, orderIds[1], productIdForHistory],
+    );
+
+    const firstHistory = await request("/v2/customers/" + customerIdForHistory + "/orders?pagination=cursor&limit=1");
+    expect(firstHistory.status).toBe(200);
+    const historyPage = await firstHistory.json() as {items:Array<{order_id:number}>;next_cursor:string|null;has_more:boolean};
+    expect(historyPage.items).toHaveLength(1);
+    expect(historyPage.has_more).toBe(true);
+    const secondHistory = await request("/v2/customers/" + customerIdForHistory + "/orders?pagination=cursor&limit=1&cursor=" + encodeURIComponent(historyPage.next_cursor!));
+    expect(secondHistory.status).toBe(200);
+    expect((await secondHistory.json() as {items:Array<unknown>}).items).toHaveLength(1);
+
+    const payment = await admin.query(
+      "INSERT INTO payment_transactions(tenant_id, order_id, reference, amount, provider, status) VALUES ($1,$2,$3,100,'paystack','failed') RETURNING id",
+      [tenantId, orderIds[0], "PAY-HISTORY-" + suffix],
+    );
+    const paymentList = await request("/v2/payments?skip=0&limit=10");
+    expect(paymentList.status).toBe(200);
+    expect((await paymentList.json() as Array<{id:number}>).some(row => row.id === Number(payment.rows[0].id))).toBe(true);
+    const paymentDetail = await request("/v2/payments/" + Number(payment.rows[0].id));
+    expect(paymentDetail.status).toBe(200);
+    expect(await paymentDetail.json()).toMatchObject({ id: Number(payment.rows[0].id), order_id: orderIds[0], reference: "PAY-HISTORY-" + suffix });
+
+    const emptyPending = await admin.query(
+      "INSERT INTO orders(tenant_id, customer_id, customer_name, customer_email, status, payment_status) VALUES ($1,$2,'Empty pending','empty-pending@example.test','pending','unpaid') RETURNING id",
+      [tenantId, customerIdForHistory],
+    );
+    const deleteEmpty = await request("/v2/orders/" + Number(emptyPending.rows[0].id), { method: "DELETE" });
+    expect(deleteEmpty.status).toBe(200);
+
+    const deleteWithItems = await request("/v2/orders/" + orderIds[1], { method: "DELETE" });
+    expect(deleteWithItems.status).toBe(409);
+    const deleteProcessing = await request("/v2/orders/" + orderIds[2], { method: "DELETE" });
+    expect(deleteProcessing.status).toBe(409);
+  }, 30000);
+
   it("creates a product and its opening-stock ledger entry atomically", async () => {
     const productId = await createProduct("Opening ledger integration product", 5);
     const result = await admin.query(
