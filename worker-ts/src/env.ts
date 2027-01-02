@@ -18,4 +18,6 @@ export interface Identity {
   email: string;
 }
 
-export type AppVariables = { identity: Identity };
+import type { SqlTag } from "./db";
+
+export type AppVariables = { identity: Identity; db: SqlTag };
