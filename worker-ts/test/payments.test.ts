@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { database } from "../src/db";
-import { amountToKobo } from "../src/payments";
+import { amountToKobo, PAYSTACK_CHANNELS, isTerminalPaymentFailure } from "../src/payments";
 const dbMock = vi.hoisted(() => vi.fn());
 vi.mock("../src/db", () => ({ database: dbMock, createRequestDatabase: dbMock }));
 import app from "../src/index";
@@ -304,4 +304,23 @@ describe("Paystack database reconciliation", () => {
       reason: "order_cancelled_before_payment_confirmation",
     });
   });
+});
+
+
+describe("Paystack checkout channels and recovery", () => {
+  it("explicitly enables bank transfer alongside supported NGN checkout methods", () => {
+    expect(PAYSTACK_CHANNELS).toContain("bank_transfer");
+    expect(PAYSTACK_CHANNELS).toContain("card");
+    expect(PAYSTACK_CHANNELS).toContain("ussd");
+  });
+
+  it.each(["failed", "abandoned", "reversed"])(
+    "releases a pending checkout after a terminal %s provider status",
+    (status) => expect(isTerminalPaymentFailure(status)).toBe(true),
+  );
+
+  it.each(["ongoing", "pending", "processing", "success", undefined])(
+    "does not release an in-progress or successful %s payment",
+    (status) => expect(isTerminalPaymentFailure(status)).toBe(false),
+  );
 });
