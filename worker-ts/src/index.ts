@@ -9,6 +9,7 @@ import { z } from "zod";
 import { listProducts, createProduct, getProduct, updateProduct, listCategories, createCategory, listCustomers, createCustomer, getCustomer, updateCustomer, listSuppliers, createSupplier, getSupplier, updateSupplier, adjustStock, listStockMovements, deleteProduct, deleteCategory, listProductsByCategory, listProductsBySupplier, deleteSupplier, deleteCustomer } from "./inventory";
 import { listOrders, createOrder, getOrder, addOrderItem, updateOrderItem, updateOrderStatus, listCustomerOrders, deleteOrder } from "./orders";
 import { initializePayment, verifyPayment, paystackWebhook, listPayments, getPayment } from "./payments";
+import { analyticsDashboard, salesHistory, productPerformance, businessRecommendations, customerPerformance, categoryPerformance, inventoryDepletionForecast, analyticsStockMovements, salesForecast } from "./analytics";
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
@@ -122,6 +123,15 @@ app.patch("/v2/orders/:orderId/items/:itemId", updateOrderItem);
 app.patch("/v2/orders/:orderId/status", updateOrderStatus);
 app.get("/v2/payments", listPayments);
 app.get("/v2/payments/:transactionId", getPayment);
+app.get("/v2/analytics/dashboard", analyticsDashboard);
+app.get("/v2/analytics/sales", salesHistory);
+app.get("/v2/analytics/products/performance", productPerformance);
+app.get("/v2/analytics/recommendations", businessRecommendations);
+app.get("/v2/analytics/customers/performance", customerPerformance);
+app.get("/v2/analytics/categories/performance", categoryPerformance);
+app.get("/v2/analytics/inventory/depletion-forecast", inventoryDepletionForecast);
+app.get("/v2/analytics/stock-movements", analyticsStockMovements);
+app.get("/v2/analytics/forecast", salesForecast);
 app.post("/v2/payments/initialize", initializePayment);
 app.post("/v2/payments/:reference/verify", verifyPayment);
 
