@@ -22,6 +22,8 @@ import app from "../src/index";
 
 const adminUrl = process.env.DATABASE_URL;
 const appUrl = process.env.WORKER_TS_TEST_DATABASE_URL;
+let apiLimitSuccess = true;
+const apiLimitKeys: string[] = [];
 
 const integrationDescribe = adminUrl && appUrl ? describe : describe.skip;
 
@@ -31,6 +33,7 @@ const env = {
   HYPERDRIVE: { connectionString: appUrl },
   PAYSTACK_WEBHOOK_SECRET: "integration-paystack-secret",
   AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
+  API_RATE_LIMITER: { limit: async ({ key }: { key: string }) => { apiLimitKeys.push(key); return { success: apiLimitSuccess }; } },
 } as never;
 
 let admin: Client;
@@ -120,6 +123,18 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
 
   afterAll(async () => {
     if (admin) await admin.end();
+  });
+
+  it("enforces per-tenant-user API rate limits after authentication", async () => {
+    apiLimitSuccess = false;
+    try {
+      const response = await request("/v2/products");
+      expect(response.status).toBe(429);
+      expect(response.headers.get("Retry-After")).toBe("60");
+      expect(apiLimitKeys).toContain("tenant:" + tenantId + ":user:1");
+    } finally {
+      apiLimitSuccess = true;
+    }
   });
 
   it("paginates products with continuation, preserves offset mode, and rejects cross-tenant cursors", async () => {
