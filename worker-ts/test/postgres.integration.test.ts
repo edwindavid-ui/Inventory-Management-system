@@ -45,6 +45,20 @@ let customerId: number;
 let otherTenantCustomerId: number;
 let otherTenantProductId: number;
 
+async function signPaystackWebhook(body: string, timestamp = Math.floor(Date.now() / 1000)): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode("integration-paystack-secret"),
+    { name: "HMAC", hash: "SHA-512" },
+    false,
+    ["sign"],
+  );
+  const message = new TextEncoder().encode(`${timestamp}.${body}`);
+  const signatureBytes = new Uint8Array(await crypto.subtle.sign("HMAC", key, message));
+  const hex = Array.from(signatureBytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  return `t=${timestamp},v1=whk_integration-key:${hex}`;
+}
+
 async function request(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
   headers.set("Authorization", "Bearer integration-test-token");
@@ -570,20 +584,10 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
       event: "charge.success",
       data: { reference, amount: 125050, currency: "NGN", status: "success" },
     });
-    const key = await crypto.subtle.importKey(
-      "raw",
-      new TextEncoder().encode("integration-paystack-secret"),
-      { name: "HMAC", hash: "SHA-512" },
-      false,
-      ["sign"],
-    );
-    const signatureBytes = new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)),
-    );
-    const signature = Array.from(signatureBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const signature = await signPaystackWebhook(body);
     const response = await app.request("/payments/webhook", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-paystack-signature": signature },
+      headers: { "Content-Type": "application/json", "Paystack-Signature": signature },
       body,
     }, env);
 
@@ -619,20 +623,10 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
       event: "charge.success",
       data: { reference, amount: 125049, currency: "NGN", status: "success" },
     });
-    const key = await crypto.subtle.importKey(
-      "raw",
-      new TextEncoder().encode("integration-paystack-secret"),
-      { name: "HMAC", hash: "SHA-512" },
-      false,
-      ["sign"],
-    );
-    const signatureBytes = new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)),
-    );
-    const signature = Array.from(signatureBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const signature = await signPaystackWebhook(body);
     const response = await app.request("/payments/webhook", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-paystack-signature": signature },
+      headers: { "Content-Type": "application/json", "Paystack-Signature": signature },
       body,
     }, env);
 
@@ -669,20 +663,10 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
       event: "charge.success",
       data: { reference: secondReference, amount: 125050, currency: "NGN", status: "success" },
     });
-    const key = await crypto.subtle.importKey(
-      "raw",
-      new TextEncoder().encode("integration-paystack-secret"),
-      { name: "HMAC", hash: "SHA-512" },
-      false,
-      ["sign"],
-    );
-    const signatureBytes = new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)),
-    );
-    const signature = Array.from(signatureBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const signature = await signPaystackWebhook(body);
     const response = await app.request("/payments/webhook", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-paystack-signature": signature },
+      headers: { "Content-Type": "application/json", "Paystack-Signature": signature },
       body,
     }, env);
 
@@ -739,22 +723,12 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
       event: "charge.success",
       data: { reference, amount: 125050, currency: "NGN", status: "success" },
     });
-    const key = await crypto.subtle.importKey(
-      "raw",
-      new TextEncoder().encode("integration-paystack-secret"),
-      { name: "HMAC", hash: "SHA-512" },
-      false,
-      ["sign"],
-    );
-    const signatureBytes = new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)),
-    );
-    const signature = Array.from(signatureBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const signature = await signPaystackWebhook(body);
 
     const [webhook, cancellation, itemEdit] = await Promise.all([
       app.request("/payments/webhook", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-paystack-signature": signature },
+        headers: { "Content-Type": "application/json", "Paystack-Signature": signature },
         body,
       }, env),
       request(`/v2/orders/${orderId}/status`, {
