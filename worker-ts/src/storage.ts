@@ -54,7 +54,7 @@ function canonicalQuery(values: Record<string, string>) {
     .sort(([ak, av], [bk, bv]) => ak < bk ? -1 : ak > bk ? 1 : av < bv ? -1 : av > bv ? 1 : 0)
     .map(([key, value]) => `${key}=${value}`).join("&");
 }
-async function presign(env: Env, method: "GET" | "PUT" | "HEAD" | "DELETE", key: string, contentType?: string) {
+export async function createPresignedB2Url(env: Env, method: "GET" | "PUT" | "HEAD" | "DELETE", key: string, contentType?: string) {
   const config = storageConfig(env);
   if (!config) throw new Error("B2 object storage is not configured");
   const now = new Date();
@@ -123,7 +123,7 @@ export async function createProductImageUpload(c: Ctx) {
     RETURNING object_key
   `);
   if (!rows[0]) return c.json({ detail: "Unable to reserve image upload" }, 503);
-  const uploadUrl = await presign(c.env, "PUT", objectKey, parsed.data.content_type);
+  const uploadUrl = await createPresignedB2Url(c.env, "PUT", objectKey, parsed.data.content_type);
   return c.json({
     upload_url: uploadUrl,
     method: "PUT",
