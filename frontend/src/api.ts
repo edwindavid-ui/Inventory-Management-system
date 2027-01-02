@@ -27,6 +27,15 @@ export function hasSessionHint(): boolean {
   return Boolean(accessToken || readRefreshToken());
 }
 
+type PageResult<T> = T[] | { items: T[]; next_cursor?: string | null; has_more?: boolean } | { data: T[] };
+
+function unwrapList<T>(payload: PageResult<T>): T[] {
+  if (Array.isArray(payload)) return payload;
+  if (payload && typeof payload === "object" && "items" in payload && Array.isArray(payload.items)) return payload.items;
+  if (payload && typeof payload === "object" && "data" in payload && Array.isArray(payload.data)) return payload.data;
+  throw new ApiError("The server returned an unexpected list response.", 502);
+}
+
 async function parseResponse<T>(response: Response): Promise<T> {
   const payload = await response.json().catch(() => null) as unknown;
   if (!response.ok) {
@@ -98,6 +107,6 @@ export async function logout(): Promise<void> {
 export const api = {
   me: () => request<Identity>("/v2/me"),
   dashboard: () => request<Dashboard>("/v2/analytics/dashboard"),
-  products: () => request<Product[]>("/v2/products?limit=8"),
-  orders: () => request<Order[]>("/v2/orders?limit=8"),
+  products: async () => unwrapList(await request<PageResult<Product>>("/v2/products?limit=8")),
+  orders: async () => unwrapList(await request<PageResult<Order>>("/v2/orders?limit=8")),
 };
