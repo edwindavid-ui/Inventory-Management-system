@@ -209,6 +209,7 @@ Responses use JSON with a `detail` field for errors.
 - Tenant IDs are derived from verified identity and PostgreSQL RLS context.
 - All operational writes go through the TypeScript Worker. Python/FastAPI must not become a second writer for products, stock, orders, payments or authentication.
 - Responses currently use `Cache-Control: no-store`; the frontend should not assume browser/shared caching. No Redis or paid cache/queue service is required for this contract.
+- The staging Worker uses Cloudflare Smart Placement so Cloudflare can move database-heavy execution closer to the upstream when traffic data supports it; this is automatic and may take time to analyze traffic.
 - The Worker adds `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a restrictive `Permissions-Policy`, and HSTS on HTTPS responses.
 - Authentication endpoints use an approximate Cloudflare rate limit of 10 attempts per minute per source IP. Authenticated API requests use an approximate 120 units per minute per tenant/user. Both are location-local edge defenses, not globally strict quotas; do not treat them as the only abuse-control layer.
 - CORS is restricted by the Worker environment's `CORS_ALLOWED_ORIGINS`.
