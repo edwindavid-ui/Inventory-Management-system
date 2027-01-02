@@ -218,6 +218,6 @@ Responses use JSON with a `detail` field for errors.
 - Responses include `X-Request-ID` for support/debug correlation. Include it when reporting an API failure; do not put secrets in it.
 - Mutating API requests with a declared `Content-Length` above 1 MiB are rejected with `413`. Keep request payloads compact.
 - Authentication endpoints use an approximate Cloudflare rate limit of 10 attempts per minute per source IP. Authenticated API requests use an approximate 120 weighted units per minute per tenant/user: ordinary reads cost 1, writes cost 2, analytics reads cost 4, and payment initialization costs 5. Both are location-local edge defenses, not globally strict quotas; do not treat them as the only abuse-control layer.
-- CORS is restricted by the Worker environment's `CORS_ALLOWED_ORIGINS`.
+- CORS is restricted by the Worker environment's `CORS_ALLOWED_ORIGINS`. Staging currently allows `localhost:3000`, `localhost:5173`, and their `127.0.0.1` equivalents. Add the final hosted frontend origin explicitly when it exists; do not use a wildcard with credentials.
 - Do not expose secrets, tokens, Paystack keys or tenant identifiers in logs or client-side bundles.
 - The frontend must use the staging API until production is explicitly approved.
