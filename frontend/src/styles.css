@@ -220,3 +220,93 @@ tbody tr:hover{background:rgba(20,125,117,.035)}
 @media(max-width:420px){.auth-layout{grid-template-columns:1fr}.auth-story{display:none}.auth-panel{min-height:100vh;padding:28px 22px}.mobile-brand{display:flex;margin-bottom:42px}.auth-card{max-width:420px}.auth-heading{margin-bottom:24px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.welcome-row:after{animation:none}.product-row,.order-row,.nav-item,.button{transition:none}}
 @supports not ((backdrop-filter:blur(1px))){.sidebar,.topbar,.metric-card,.panel{background:#fff}}
+
+
+/* Editorial hero: a restrained, dark-glass focal point against a quiet workspace. */
+.welcome-row {
+  color: #f7fafb;
+  border-color: rgba(255,255,255,.12);
+  background:
+    radial-gradient(ellipse at 78% 42%,rgba(20,125,117,.34),transparent 31%),
+    radial-gradient(ellipse at 100% 0%,rgba(183,121,31,.2),transparent 38%),
+    linear-gradient(112deg,#152a38 0%,#203c4b 58%,#182f3d 100%);
+  box-shadow: 0 22px 54px rgba(24,43,58,.16),inset 0 1px 0 rgba(255,255,255,.12);
+}
+.welcome-row:before {
+  content:"";
+  position:absolute;inset:0;
+  background:
+    linear-gradient(135deg,rgba(255,255,255,.08),transparent 34%),
+    radial-gradient(ellipse at 80% 110%,rgba(255,255,255,.08),transparent 44%);
+  pointer-events:none;z-index:-1;
+}
+.welcome-row .eyebrow { color:#e5c58f; }
+.welcome-copy h2 { color:#f8fbfc; }
+.welcome-copy p { color:rgba(237,245,247,.72); }
+.welcome-action {
+  color:#f7fafb;
+  border:1px solid rgba(255,255,255,.2);
+  background:rgba(255,255,255,.09);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12);
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+}
+.welcome-action:hover { background:rgba(255,255,255,.15); }
+.welcome-row:after {
+  background:linear-gradient(115deg,transparent 38%,rgba(255,255,255,.12) 58%,transparent 78%);
+}
+.scene-glow {
+  background:radial-gradient(circle,rgba(20,190,174,.34),rgba(229,197,143,.15) 42%,transparent 72%)!important;
+}
+.scene-orbit { border-color:rgba(225,245,243,.2); }
+.scene-orbit-two { border-color:rgba(229,197,143,.28); }
+.scene-cube {
+  background:linear-gradient(145deg,#f7fbfa 0%,#d3e5e1 52%,#9bbdb7 100%);
+  box-shadow:1px 1px 0 rgba(255,255,255,.95),13px 18px 28px rgba(0,0,0,.24),inset -8px -8px 18px rgba(20,125,117,.12);
+}
+.scene-cube-front { background:linear-gradient(145deg,#fff,#cfe3df); }
+.scene-base { background:radial-gradient(ellipse,rgba(20,190,174,.28),rgba(229,197,143,.12) 48%,transparent 76%); }
+.metric-card>strong,.row-price,.stock-number { font-variant-numeric:tabular-nums lining-nums; }
+.metric-card { padding:19px; }
+.section-grid { align-items:start; }
+.panel { padding:20px; }
+.panel-heading { gap:16px; }
+.empty-state { color:#74838d; }
+@media(hover:hover) and (pointer:fine) {
+  .metric-card { transform-style:preserve-3d; }
+  .metric-card:hover { transform:translateY(-3px) perspective(700px) rotateX(.35deg); box-shadow:0 15px 32px rgba(24,43,58,.09); }
+  .button-primary:active { transform:translateY(1px) scale(.985); }
+}
+@keyframes iskora-reveal {
+  from { opacity:0; transform:translateY(18px) scale(.99); }
+  to { opacity:1; transform:translateY(0) scale(1); }
+}
+@keyframes iskora-parallax {
+  from { transform:translate3d(0,0,0); }
+  to { transform:translate3d(0,-20px,0); }
+}
+/* Native scroll-linked motion is progressive enhancement; static layout remains the fallback. */
+@supports (animation-timeline:view()) {
+  .metric-card,.section-grid>.panel {
+    animation:iskora-reveal linear both;
+    animation-timeline:view();
+    animation-range:entry 0% entry 34%;
+  }
+}
+@supports (animation-timeline:scroll()) {
+  .stockroom-scene {
+    animation:iskora-parallax linear both;
+    animation-timeline:scroll(root block);
+    animation-range:0 70vh;
+  }
+}
+@media(max-width:720px) {
+  .welcome-row { background:radial-gradient(ellipse at 78% 45%,rgba(20,125,117,.28),transparent 36%),linear-gradient(112deg,#152a38,#203c4b 62%,#182f3d); }
+  .welcome-copy h2 { color:#f8fbfc; }
+  .welcome-copy p { color:rgba(237,245,247,.72); }
+  .welcome-action { color:#f7fafb; }
+  .panel { padding:15px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .metric-card,.section-grid>.panel,.stockroom-scene { animation:none!important; }
+}
