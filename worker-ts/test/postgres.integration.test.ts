@@ -545,6 +545,44 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
   }, 30000);
 
 
+  it("measures authenticated collection route latency against PostgreSQL", async () => {
+    const paths = [
+      "/v2/products?pagination=cursor&limit=10",
+      "/v2/customers?pagination=cursor&limit=10",
+      "/v2/orders?pagination=cursor&limit=10",
+      "/v2/stock-movements?pagination=cursor&limit=10",
+    ];
+
+    for (const path of paths) {
+      const samples: number[] = [];
+      for (let index = 0; index < 12; index += 1) {
+        const started = performance.now();
+        const response = await request(path);
+        expect(response.status).toBe(200);
+        await response.json();
+        samples.push(performance.now() - started);
+      }
+
+      const ordered = [...samples].sort((a, b) => a - b);
+      const p50 = ordered[Math.floor((ordered.length - 1) * 0.50)];
+      const p95 = ordered[Math.ceil(ordered.length * 0.95) - 1];
+      console.log(
+        `[route-latency] ${path} samples=${samples.length} p50=${p50.toFixed(2)}ms p95=${p95.toFixed(2)}ms max=${Math.max(...samples).toFixed(2)}ms`,
+      );
+
+      const concurrentStarted = performance.now();
+      const concurrent = await Promise.all(
+        Array.from({ length: 8 }, () => request(path)),
+      );
+      const concurrentElapsed = performance.now() - concurrentStarted;
+      expect(concurrent.map(response => response.status)).toEqual(Array(8).fill(200));
+      for (const response of concurrent) await response.body?.cancel();
+      console.log(
+        `[route-latency] ${path} concurrency=8 requests=8 batch=${concurrentElapsed.toFixed(2)}ms throughput=${(8 / (concurrentElapsed / 1000)).toFixed(1)}req/s`,
+      );
+    }
+  }, 30000);
+
   async function createRefreshFixture(label: string): Promise<{ userId: number; token: string; tokenHash: string }> {
     const suffix = crypto.randomUUID().replaceAll("-", "");
     const email = `refresh-${label}-${suffix}@example.test`;
