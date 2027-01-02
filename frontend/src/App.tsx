@@ -1,4 +1,4 @@
-import { lazy,Suspense,useCallback,useEffect,useState } from "react";
+import { lazy,Suspense,useCallback,useEffect,useRef,useState } from "react";
 import type { FormEvent,ReactNode } from "react";
 import { api,ApiError,clearSession,hasSessionHint,login,logout,register,restoreSession } from "./api";
 import RevenueChart from "./components/RevenueChart";
@@ -14,7 +14,26 @@ function ErrorNotice({children}:{children:ReactNode}){return <div className="not
 function Empty({title,detail,action}:{title:string;detail:string;action?:ReactNode}){return <div className="empty"><strong>{title}</strong><p>{detail}</p>{action}</div>}
 function Button({children,onClick,kind="secondary",disabled=false,type="button"}:{children:ReactNode;onClick?:()=>void;kind?:"primary"|"secondary"|"danger"|"quiet";disabled?:boolean;type?:"button"|"submit"}){return <button type={type} className={`btn ${kind}`} onClick={()=>{if(kind==="primary"&&"vibrate" in navigator)navigator.vibrate(8);onClick?.();}} disabled={disabled}>{children}</button>}
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="field"><span>{label}</span>{children}</label>}
-function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){return <div className="modal-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><section className="modal" role="dialog" aria-modal="true" aria-label={title}><header className="modal-head"><h2>{title}</h2><button className="close" onClick={onClose} aria-label="Close">×</button></header>{children}</section></div>}
+function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){
+ const root=useRef<HTMLDivElement>(null);
+ useEffect(()=>{
+  const node=root.current;
+  if(!node||window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  let cancelled=false;let revert:(()=>void)|undefined;
+  void import("gsap").then(({gsap})=>{
+   if(cancelled)return;
+   const context=gsap.context(()=>{
+    const timeline=gsap.timeline();
+    timeline.fromTo(".modal-backdrop",{autoAlpha:0},{autoAlpha:1,duration:.18,ease:"power1.out"});
+    timeline.fromTo(".modal",{autoAlpha:0,y:16,scale:.98,filter:"blur(7px)"},{autoAlpha:1,y:0,scale:1,filter:"blur(0px)",duration:.34,ease:"back.out(1.25)"},"-=.04");
+    timeline.fromTo(".modal-head",{y:-4,autoAlpha:0},{y:0,autoAlpha:1,duration:.2,ease:"power2.out"},"-=.18");
+   },node);
+   revert=()=>context.revert();
+  }).catch(()=>undefined);
+  return()=>{cancelled=true;revert?.();};
+ },[]);
+ return <div ref={root} className="modal-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><section className="modal" role="dialog" aria-modal="true" aria-label={title}><header className="modal-head"><h2>{title}</h2><button className="close" onClick={onClose} aria-label="Close">×</button></header>{children}</section></div>
+}
 function Auth({done}:{done:()=>void}){
  const[mode,setMode]=useState<"login"|"register">("login"),[name,setName]=useState(""),[businessSlug,setBusinessSlug]=useState(""),[slugEdited,setSlugEdited]=useState(false),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
  async function submit(e:FormEvent){e.preventDefault();setBusy(true);setError("");try{if(mode==="register")await register({business_name:name,business_slug:businessSlug,email,password});else await login({email,business_slug:businessSlug,password});done();}catch(x){setError(x instanceof Error?x.message:"Unable to sign in.");}finally{setBusy(false);}}
