@@ -164,7 +164,9 @@ async function hmacSha512(secret: string, message: Uint8Array): Promise<Uint8Arr
   "raw", new TextEncoder().encode(secret),
   { name: "HMAC", hash: "SHA-512" }, false, ["sign"],
  );
- return new Uint8Array(await crypto.subtle.sign("HMAC", key, message));
+ const data = new ArrayBuffer(message.byteLength);
+ new Uint8Array(data).set(message);
+ return new Uint8Array(await crypto.subtle.sign("HMAC", key, data));
 }
 
 function constantTimeEqual(left: Uint8Array, right: Uint8Array): boolean {
@@ -185,7 +187,7 @@ async function verifyPaystackSigningSecret(
   const name = part.slice(0, separator).trim();
   const value = part.slice(separator + 1).trim();
   if (name === "t") {
-   if (timestamp !== undefined || !/^\\d+$/.test(value)) return false;
+   if (timestamp !== undefined || !/^[0-9]+$/.test(value)) return false;
    timestamp = Number(value);
   } else if (name === "v1") {
    const colon = value.indexOf(":");
