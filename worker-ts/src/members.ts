@@ -72,7 +72,7 @@ members.post("/members", async (c) => {
         RETURNING id AS membership_id, user_id, role, is_active
       `);
     } else {
-      const passwordHash = await hashPassword(p.password!);
+      const passwordHash = await hashPassword(p.password!, c.env);
       rows = await tenantRows(sql, actor.tenantId, sql`
         WITH new_user AS (
           INSERT INTO users (email, password_hash, is_active)
