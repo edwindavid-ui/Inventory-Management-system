@@ -50,6 +50,21 @@ app.use("*", async (c, next) => {
 });
 
 app.use("*", async (c, next) => {
+  const method = c.req.method.toUpperCase();
+  const rawLength = c.req.header("Content-Length");
+  if (!["GET", "HEAD", "OPTIONS"].includes(method) && rawLength !== undefined) {
+    const contentLength = Number(rawLength);
+    if (!Number.isSafeInteger(contentLength) || contentLength < 0) {
+      return c.json({ detail: "Invalid Content-Length" }, 400);
+    }
+    if (contentLength > 1_048_576) {
+      return c.json({ detail: "Request body exceeds the 1 MiB API limit" }, 413);
+    }
+  }
+  await next();
+});
+
+app.use("*", async (c, next) => {
   await next();
   c.header("X-Content-Type-Options", "nosniff");
   c.header("X-Frame-Options", "DENY");
