@@ -1,7 +1,8 @@
 import type { Dashboard, Identity, Order, Product, Session } from "./types";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "https://inventory-management-api-v2-staging.princendukaihe799.workers.dev").replace(/\/$/, "");
-const REFRESH_KEY = "stockroom.refresh.v1";
+const REFRESH_KEY = "iskora.refresh.v1";
+const LEGACY_REFRESH_KEY = "stockroom.refresh.v1";
 let accessToken: string | null = null;
 let refreshInFlight: Promise<boolean> | null = null;
 
@@ -13,15 +14,24 @@ export class ApiError extends Error {
 }
 
 function readRefreshToken(): string | null {
-  try { return sessionStorage.getItem(REFRESH_KEY); } catch { return null; }
+  try {
+    const current = sessionStorage.getItem(REFRESH_KEY);
+    if (current) return current;
+    const legacy = sessionStorage.getItem(LEGACY_REFRESH_KEY);
+    if (legacy) {
+      sessionStorage.setItem(REFRESH_KEY, legacy);
+      sessionStorage.removeItem(LEGACY_REFRESH_KEY);
+    }
+    return legacy;
+  } catch { return null; }
 }
 function saveSession(session: Pick<Session, "access_token" | "refresh_token">): void {
   accessToken = session.access_token;
-  try { sessionStorage.setItem(REFRESH_KEY, session.refresh_token); } catch { /* Private browsing may block storage. */ }
+  try { sessionStorage.setItem(REFRESH_KEY, session.refresh_token); sessionStorage.removeItem(LEGACY_REFRESH_KEY); } catch { /* Private browsing may block storage. */ }
 }
 export function clearSession(): void {
   accessToken = null;
-  try { sessionStorage.removeItem(REFRESH_KEY); } catch { /* Storage may be unavailable. */ }
+  try { sessionStorage.removeItem(REFRESH_KEY); sessionStorage.removeItem(LEGACY_REFRESH_KEY); } catch { /* Storage may be unavailable. */ }
 }
 export function hasSessionHint(): boolean {
   return Boolean(accessToken || readRefreshToken());
