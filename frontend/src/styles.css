@@ -428,7 +428,7 @@ tbody tr:hover { background: #f6faf8; }
 
 
 /* Authentication scene: depth and motion are decorative layers, never text layers. */
-.auth-copy > .brand {
+.auth-copy > div.brand {
   max-width: none;
   margin: 0;
   padding: 0;
