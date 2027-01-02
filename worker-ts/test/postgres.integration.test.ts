@@ -375,6 +375,85 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
     expect(deleteProcessing.status).toBe(409);
   }, 30000);
 
+  it("serves tenant-scoped analytics and reporting endpoints from PostgreSQL", async () => {
+    const suffix = crypto.randomUUID().replaceAll("-", "");
+    const productIdForAnalytics = await createProduct("Analytics product " + suffix, 10);
+    const now = Date.now();
+    const analyticsOrderIds: number[] = [];
+
+    for (let offset = 0; offset < 7; offset += 1) {
+      const order = await admin.query(
+        "INSERT INTO orders(tenant_id, customer_id, customer_name, customer_email, status, payment_status) VALUES ($1,$2,'Analytics customer',$3,'delivered','paid') RETURNING id",
+        [tenantId, customerId, "customer-" + suffix + "@example.test"],
+      );
+      const orderId = Number(order.rows[0].id);
+      analyticsOrderIds.push(orderId);
+      const createdAt = new Date(now - offset * 24 * 60 * 60 * 1000).toISOString();
+      await admin.query(
+        "INSERT INTO payment_transactions(tenant_id, order_id, reference, amount, provider, status, created_at) VALUES ($1,$2,$3,100,'paystack','success',$4)",
+        [tenantId, orderId, "PAY-ANALYTICS-" + suffix + "-" + offset, createdAt],
+      );
+    }
+
+    await admin.query(
+      "INSERT INTO order_items(tenant_id, order_id, product_id, quantity, unit_price) VALUES ($1,$2,$3,2,100)",
+      [tenantId, analyticsOrderIds[0], productIdForAnalytics],
+    );
+    await admin.query(
+      "UPDATE products SET quantity=8 WHERE tenant_id=$1 AND id=$2",
+      [tenantId, productIdForAnalytics],
+    );
+    await admin.query(
+      "INSERT INTO stock_movements(tenant_id, product_id, product_name, movement_type, quantity_change, reference_type, reference_id, note, created_at) VALUES ($1,$2,$3,'order_reservation',-2,'order',$4,'analytics forecast fixture',NOW())",
+      [tenantId, productIdForAnalytics, "Analytics product " + suffix, analyticsOrderIds[0]],
+    );
+
+    const dashboard = await request("/v2/analytics/dashboard?low_stock_threshold=5");
+    expect(dashboard.status).toBe(200);
+    const dashboardBody = await dashboard.json() as {inventory:{product_count:number};customers:{total:number};orders:{by_status:Record<string,number>}};
+    const expectedProducts = await admin.query("SELECT COUNT(*)::int AS count FROM products WHERE tenant_id=$1", [tenantId]);
+    expect(dashboardBody.inventory.product_count).toBe(Number(expectedProducts.rows[0].count));
+    expect(dashboardBody.customers.total).toBeGreaterThanOrEqual(1);
+    expect(dashboardBody.orders.by_status.delivered).toBeGreaterThanOrEqual(7);
+
+    const sales = await request("/v2/analytics/sales?period=day&days=30");
+    expect(sales.status).toBe(200);
+    expect((await sales.json() as {data_points:number;total_revenue:number}).data_points).toBeGreaterThanOrEqual(7);
+
+    const products = await request("/v2/analytics/products/performance?limit=10");
+    expect(products.status).toBe(200);
+    expect((await products.json() as {products:Array<{product_id:number;units_sold:number}>}).products)
+      .toEqual(expect.arrayContaining([expect.objectContaining({product_id:productIdForAnalytics,units_sold:2})]));
+
+    const customers = await request("/v2/analytics/customers/performance?limit=10");
+    expect(customers.status).toBe(200);
+    expect((await customers.json() as {top_customers:Array<{customer_id:number;paid_orders:number}>}).top_customers)
+      .toEqual(expect.arrayContaining([expect.objectContaining({customer_id:customerId,paid_orders:7})]));
+
+    const categories = await request("/v2/analytics/categories/performance?limit=10");
+    expect(categories.status).toBe(200);
+    expect((await categories.json() as {categories:Array<{category_id:number;units_sold:number}>}).categories)
+      .toEqual(expect.arrayContaining([expect.objectContaining({category_id:categoryId,units_sold:2})]));
+
+    const recommendations = await request("/v2/analytics/recommendations?low_stock_threshold=5");
+    expect(recommendations.status).toBe(200);
+    expect(Array.isArray((await recommendations.json() as {recommendations:unknown[]}).recommendations)).toBe(true);
+
+    const depletion = await request("/v2/analytics/inventory/depletion-forecast?history_days=30");
+    expect(depletion.status).toBe(200);
+    expect((await depletion.json() as {products:Array<{product_id:number;units_sold_in_history:number}>}).products)
+      .toEqual(expect.arrayContaining([expect.objectContaining({product_id:productIdForAnalytics,units_sold_in_history:2})]));
+
+    const movements = await request("/v2/analytics/stock-movements?product_id=" + productIdForAnalytics + "&limit=10");
+    expect(movements.status).toBe(200);
+    expect((await movements.json() as {movements:Array<{product_id:number}>}).movements)
+      .toEqual(expect.arrayContaining([expect.objectContaining({product_id:productIdForAnalytics})]));
+
+    const forecast = await request("/v2/analytics/forecast?horizon_days=7&history_days=14");
+    expect(forecast.status).toBe(200);
+    expect(await forecast.json()).toMatchObject({status:"directional_estimate",active_sales_days:7,horizon_days:7});
+  }, 30000);
+
   it("creates a product and its opening-stock ledger entry atomically", async () => {
     const productId = await createProduct("Opening ledger integration product", 5);
     const result = await admin.query(
