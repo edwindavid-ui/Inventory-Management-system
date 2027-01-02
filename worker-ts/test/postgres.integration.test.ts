@@ -131,6 +131,9 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
       const response = await request("/v2/products");
       expect(response.status).toBe(429);
       expect(response.headers.get("Retry-After")).toBe("60");
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+      expect(response.headers.get("X-Frame-Options")).toBe("DENY");
       expect(apiLimitKeys).toContain("tenant:" + tenantId + ":user:1");
     } finally {
       apiLimitSuccess = true;
