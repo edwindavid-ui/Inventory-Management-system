@@ -1,8 +1,8 @@
-# Frontend API Contract (current branch)
+# Legacy Python/FastAPI API reference — not the frontend contract
 
-This document describes the routes and behavior currently implemented in `maiin.py`, `auth_api.py`, and `analytics_api.py`. It is a snapshot of the feature branch, not a promise that every legacy route is a permanent public API. Confirm the deployed OpenAPI schema before production integration.
+> **Important:** This file is retained as a historical reference for the Python/FastAPI implementation. It is not authoritative for the TypeScript rebuild. Frontend work must use [`docs/TYPESCRIPT_FRONTEND_API_CONTRACT.md`](TYPESCRIPT_FRONTEND_API_CONTRACT.md) and call the TypeScript Cloudflare Worker only.
 
-> **Rebuild branch status (TypeScript Worker):** This document originally described the Python/FastAPI feature branch. The separate `rebuild/cloudflare-typescript-api` branch currently implements only the v2 routes listed below. Do not treat the broader Python route inventory later in this document as implemented by the TypeScript Worker.
+The routes and behaviors below describe the legacy Python implementation. Some are intentionally not exposed by the TypeScript Worker, and some have different paths, response shapes, permissions, pagination, or payment safeguards. Do not use this file to build new frontend requests.
 
 ## TypeScript Worker v2 — currently implemented contract
 
