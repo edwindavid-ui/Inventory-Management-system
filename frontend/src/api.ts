@@ -20,7 +20,16 @@ export async function restoreSession(){if(accessToken)return true;return refresh
 export async function logout(){const refresh_token=readRefreshToken();try{if(refresh_token)await request("/v2/auth/logout",json("POST",{refresh_token}));}finally{clearSession();}}
 export const api={
 me:()=>request<Identity>("/v2/me"),dashboard:(t=5)=>request<Dashboard>(`/v2/analytics/dashboard${q({low_stock_threshold:t})}`),
-products:async()=>unwrap(await request<ListPayload<Product>>("/v2/products?limit=100")),createProduct:(b:{name:string;quantity:number;price:number;category_id:number;supplier_id:number|null})=>request<Product>("/v2/products",json("POST",b)),updateProduct:(id:number,b:Partial<Pick<Product,"name"|"price"|"category_id"|"supplier_id">>)=>request<Product>(`/v2/products/${id}`,json("PATCH",b)),deleteProduct:(id:number)=>request(`/v2/products/${id}`,{method:"DELETE"}),adjustStock:(id:number,quantity_change:number)=>request(`/v2/products/${id}/stock`,json("PATCH",{quantity_change})),
+products:async()=>unwrap(await request<ListPayload<Product>>("/v2/products?limit=100")),createProduct:(b:{name:string;quantity:number;price:number;category_id:number;supplier_id:number|null})=>request<Product>("/v2/products",json("POST",b)),
+productImages:()=>request<{images:Record<string,string>;expires_in:number}>("/v2/products/images"),
+uploadProductImage:async(id:number,file:File)=>{
+ if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size<=0||file.size>5*1024*1024)throw new ApiError("Choose a JPEG, PNG or WebP image up to 5 MB.",422);
+ const upload=await request<{upload_url:string;headers:Record<string,string>;}>(`/v2/products/${id}/image/upload-url`,json("POST",{content_type:file.type,file_size:file.size}));
+ const response=await fetch(upload.upload_url,{method:"PUT",headers:upload.headers,body:file});
+ if(!response.ok)throw new ApiError("The image could not be uploaded to private storage.",response.status);
+ await request(`/v2/products/${id}/image/complete`,{method:"POST"});
+},
+deleteProductImage:(id:number)=>request(`/v2/products/${id}/image`,{method:"DELETE"}),updateProduct:(id:number,b:Partial<Pick<Product,"name"|"price"|"category_id"|"supplier_id">>)=>request<Product>(`/v2/products/${id}`,json("PATCH",b)),deleteProduct:(id:number)=>request(`/v2/products/${id}`,{method:"DELETE"}),adjustStock:(id:number,quantity_change:number)=>request(`/v2/products/${id}/stock`,json("PATCH",{quantity_change})),
 categories:()=>request<Category[]>("/v2/categories"),createCategory:(name:string)=>request<Category>("/v2/categories",json("POST",{name})),deleteCategory:(id:number)=>request(`/v2/categories/${id}`,{method:"DELETE"}),
 customers:async()=>unwrap(await request<ListPayload<Customer>>("/v2/customers?limit=100")),createCustomer:(b:Omit<Customer,"id">)=>request<Customer>("/v2/customers",json("POST",b)),updateCustomer:(id:number,b:Partial<Omit<Customer,"id">>)=>request<Customer>(`/v2/customers/${id}`,json("PATCH",b)),deleteCustomer:(id:number)=>request(`/v2/customers/${id}`,{method:"DELETE"}),customerOrders:(id:number)=>request<OrderDetail[]>(`/v2/customers/${id}/orders?limit=100`),
 suppliers:async()=>unwrap(await request<ListPayload<Supplier>>("/v2/suppliers?limit=100")),createSupplier:(b:Omit<Supplier,"id">)=>request<Supplier>("/v2/suppliers",json("POST",b)),updateSupplier:(id:number,b:Partial<Omit<Supplier,"id">>)=>request<Supplier>(`/v2/suppliers/${id}`,json("PATCH",b)),deleteSupplier:(id:number)=>request(`/v2/suppliers/${id}`,{method:"DELETE"}),
