@@ -1,0 +1,1 @@
+module.exports = { content: ["./index.html", "./src/**/*.{ts,tsx}"], corePlugins: { preflight: false }, theme: { extend: { colors: { iskora: { navy: "#182B3A", teal: "#147D75", amber: "#B7791F" } } } }, plugins: [] };
