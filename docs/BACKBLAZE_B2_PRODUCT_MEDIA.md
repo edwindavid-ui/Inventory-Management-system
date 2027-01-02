@@ -4,11 +4,12 @@ ISKORA uses Backblaze B2's S3-compatible API. The bucket must remain **private**
 
 ## Account and bucket provisioning
 
-1. Create/verify a Backblaze account and enable B2 Cloud Storage.
-2. Create a private bucket named `iskora-product-media` (or another globally unique name if unavailable). Keep Object Lock disabled for this mutable product-image workload.
-3. Record the bucket's exact S3 endpoint and region shown by Backblaze.
-4. Create a standard application key restricted to this bucket with read/write access. Do not use the master application key.
-5. Configure bucket CORS for the exact production Pages origin and the staging origin only when staging is being tested. Allow browser `PUT`, `GET`, and `HEAD`; allow the `Content-Type` request header and expose `Content-Length` and `Content-Type` response headers.
+1. Create/verify a Backblaze account and enable B2 Cloud Storage. Account signup does not require a credit card.
+2. Choose the EU Central (Amsterdam) data region as the initial latency-oriented choice for a Nigeria-based service. Region selection is permanent for the account, so do not choose casually; Backblaze documents that the region cannot be changed later.
+3. Create a **private** bucket named `iskora-product-media` (or another globally unique name if unavailable). Keep Object Lock disabled for this mutable product-image workload.
+4. Record the bucket's exact S3 endpoint and region shown by Backblaze.
+5. Create a standard application key restricted to this bucket, with **Read and Write** access and the file-name prefix `tenants/`. Do not use the master application key. The app key secret is displayed only once; store it securely.
+6. Configure bucket CORS for the exact production Pages origin `https://iskora.pages.dev`. Allow browser `PUT`, `GET`, and `HEAD`; allow the `Content-Type` request header and expose `Content-Length` and `Content-Type` response headers.
 
 ## Cloudflare Worker secrets and variables
 
@@ -21,6 +22,23 @@ Set these on both the staging and production API Workers. Keep key values as enc
 - `B2_APPLICATION_KEY` — the matching application key secret.
 
 Never commit credentials, place them in Vite variables, or expose them to the browser.
+
+Example production CORS rule (apply only to the private product-media bucket):
+
+```xml
+<CORSConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+  <CORSRule>
+    <AllowedOrigin>https://iskora.pages.dev</AllowedOrigin>
+    <AllowedMethod>PUT</AllowedMethod>
+    <AllowedMethod>GET</AllowedMethod>
+    <AllowedMethod>HEAD</AllowedMethod>
+    <AllowedHeader>Content-Type</AllowedHeader>
+    <ExposeHeader>Content-Type</ExposeHeader>
+    <ExposeHeader>Content-Length</ExposeHeader>
+    <MaxAgeSeconds>3600</MaxAgeSeconds>
+  </CORSRule>
+</CORSConfiguration>
+```
 
 ## Upload flow
 
