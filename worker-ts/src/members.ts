@@ -31,7 +31,7 @@ function denied(c: Ctx) {
 members.get("/members", async (c) => {
   const actor = c.get("identity");
   if (!canManage(actor.role)) return denied(c);
-  const sql = database(c.env);
+  const sql = c.get("db");
   const rows = await tenantRows(sql, actor.tenantId, sql`
     SELECT m.id AS membership_id, m.user_id, u.email, m.role, m.is_active, m.created_at
     FROM memberships m JOIN users u ON u.id = m.user_id
@@ -50,7 +50,7 @@ members.post("/members", async (c) => {
   if (actor.role === "admin" && p.role === "admin") {
     return c.json({ detail: "Only the business owner can appoint another admin" }, 403);
   }
-  const sql = database(c.env);
+  const sql = c.get("db");
   try {
     const existing = await tenantRows(sql, actor.tenantId, sql`SELECT id, is_active FROM users WHERE email = ${p.email} LIMIT 1`);
     const existingUser = existing[0] as { id: number; is_active: boolean } | undefined;
@@ -114,7 +114,7 @@ members.patch("/members/:membershipId", async (c) => {
   if (actor.role === "admin" && parsed.data.role === "admin") {
     return c.json({ detail: "Only the business owner can appoint another admin" }, 403);
   }
-  const sql = database(c.env);
+  const sql = c.get("db");
   const rows = await tenantRows(sql, actor.tenantId, sql`
     WITH changed AS (
       UPDATE memberships
@@ -146,7 +146,7 @@ members.delete("/members/:membershipId", async (c) => {
   if (!Number.isSafeInteger(membershipId) || membershipId <= 0) {
     return c.json({ detail: "Invalid membership identifier" }, 422);
   }
-  const sql = database(c.env);
+  const sql = c.get("db");
   const rows = await tenantRows(sql, actor.tenantId, sql`
     WITH deactivated AS (
       UPDATE memberships
