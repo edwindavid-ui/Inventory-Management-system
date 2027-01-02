@@ -116,3 +116,17 @@ body{background:var(--canvas);color:var(--ink)}
 .form-stack input:focus-visible,button:focus-visible{outline-color:#147d75}
 a,.text-button,.auth-switch button{color:#147d75}
 ::selection{background:#dcebe8;color:#182b3a}
+
+/* Accessible status treatment stays inside the same three brand hues. */
+:root{--lime:#e5c58f}
+.stock-pill,.status-pill,.panel-tag{background:#e5f2f0;color:#0e625d}
+.stock-pill.warning,.status-pill.pending,.stock-pill.danger,.status-pill.failed{background:#fff1d6;color:#80520f}
+.status-pill.paid,.status-pill.success{background:#e5f2f0;color:#0e625d}
+.metric-card .metric-top,.metric-card>small,.row-main small,.table-sub{color:#687987}
+.stock-number,.metric-card>strong,.panel-heading h3,.panel-heading h4{color:#182b3a}
+td{color:#536575}
+.story-copy h1 em{color:#e5c58f}
+@media(prefers-contrast:more){
+ .eyebrow,.nav-caption,.breadcrumb,.metric-card>small,.row-main small,.table-sub{color:#405362}
+ .button-secondary,.icon-button,.form-stack input{border-color:#aab7bf}
+}
