@@ -209,7 +209,7 @@ Responses use JSON with a `detail` field for errors.
 - Tenant IDs are derived from verified identity and PostgreSQL RLS context.
 - All operational writes go through the TypeScript Worker. Python/FastAPI must not become a second writer for products, stock, orders, payments or authentication.
 - Authenticated business data must not be placed in a shared public cache. No Redis or paid cache/queue service is required for this contract.
-- Authentication endpoints use a Cloudflare rate-limiting binding. This binding is an approximate, location-local edge defense, not a globally strict per-tenant quota.
+- Authentication endpoints use an approximate Cloudflare rate limit of 10 attempts per minute per source IP. Authenticated API requests use an approximate 120 units per minute per tenant/user. Both are location-local edge defenses, not globally strict quotas; do not treat them as the only abuse-control layer.
 - CORS is restricted by the Worker environment's `CORS_ALLOWED_ORIGINS`.
 - Do not expose secrets, tokens, Paystack keys or tenant identifiers in logs or client-side bundles.
 - The frontend must use the staging API until production is explicitly approved.
