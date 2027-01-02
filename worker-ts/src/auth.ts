@@ -138,7 +138,7 @@ auth.post("/login", async (c) => {
   const parsed = loginSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ detail: "Invalid login details" }, 422);
   const p = parsed.data;
-  const sql = database(c.env);
+  const sql = c.get("db");
   const rows = await sql`
     SELECT u.id AS user_id, u.email, u.password_hash, u.is_active AS user_active,
            t.id AS tenant_id, t.name AS tenant_name, t.slug, t.is_active AS tenant_active,
@@ -178,7 +178,7 @@ auth.post("/refresh", async (c) => {
   const oldHash = await hashRefreshToken(parsed.data.refresh_token);
   const newToken = newRefreshToken();
   const newHash = await hashRefreshToken(newToken);
-  const sql = database(c.env);
+  const sql = c.get("db");
   try {
     const rows = await sql`
       WITH rotated AS (
