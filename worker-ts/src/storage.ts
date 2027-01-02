@@ -163,6 +163,20 @@ export async function completeProductImageUpload(c: Ctx) {
   return c.json({ message: "Product image saved" });
 }
 
+export async function listProductImages(c: Ctx) {
+  if (!storageConfig(c.env)) return c.json({ detail: "Product image storage is not configured yet" }, 503);
+  const rows = await tenantRows<{ product_id: number; object_key: string }>(c, (sql, tenantId) => sql`
+    SELECT product_id, object_key FROM product_images
+    WHERE tenant_id = ${tenantId} AND status = 'active'
+    ORDER BY created_at DESC LIMIT 100
+  `);
+  const entries = await Promise.all(rows.map(async (row) => [
+    String(row.product_id),
+    await createPresignedB2Url(c.env, "GET", row.object_key),
+  ] as const));
+  return c.json({ images: Object.fromEntries(entries), expires_in: URL_TTL_SECONDS });
+}
+
 export async function getProductImage(c: Ctx) {
   const config = storageConfig(c.env);
   if (!config) return c.json({ detail: "Product image storage is not configured yet" }, 503);
