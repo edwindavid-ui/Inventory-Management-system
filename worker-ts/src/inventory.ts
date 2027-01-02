@@ -478,7 +478,9 @@ export async function deleteProduct(c: Ctx) {
   if (!["owner", "admin"].includes(c.get("identity").role)) return forbidden(c);
   const productId = Number(c.req.param("productId"));
   if (!Number.isSafeInteger(productId) || productId <= 0) return validationError(c, "Invalid product identifier");
-  const rows = await scoped<any[]>(c, (sql, tenantId) => sql`
+  let rows: any[];
+  try {
+    rows = await scoped<any[]>(c, (sql, tenantId) => sql`
     WITH target AS MATERIALIZED (
       SELECT id FROM products
       WHERE tenant_id = ${tenantId} AND id = ${productId}
@@ -487,29 +489,32 @@ export async function deleteProduct(c: Ctx) {
     flags AS (
       SELECT
         EXISTS (SELECT 1 FROM stock_movements sm WHERE sm.tenant_id = ${tenantId} AND sm.product_id = ${productId}) AS has_movements,
-        EXISTS (SELECT 1 FROM order_items oi WHERE oi.tenant_id = ${tenantId} AND oi.product_id = ${productId}) AS has_order_items,
-        EXISTS (SELECT 1 FROM product_images pi WHERE pi.tenant_id = ${tenantId} AND pi.product_id = ${productId}) AS has_image
+        EXISTS (SELECT 1 FROM order_items oi WHERE oi.tenant_id = ${tenantId} AND oi.product_id = ${productId}) AS has_order_items
     ),
     deleted AS (
       DELETE FROM products p
       USING target t, flags f
       WHERE p.tenant_id = ${tenantId} AND p.id = t.id
-        AND NOT f.has_movements AND NOT f.has_order_items AND NOT f.has_image
+        AND NOT f.has_movements AND NOT f.has_order_items
       RETURNING p.id
     )
     SELECT
       (SELECT id FROM target) AS target_id,
       (SELECT id FROM deleted) AS deleted_id,
       flags.has_movements,
-      flags.has_order_items,
-      flags.has_image
+      flags.has_order_items
     FROM flags
   `);
+  } catch (error) {
+    const code = typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code) : "";
+    if (code === "23503") return c.json({ detail: "Delete the product image before deleting this product" }, 409);
+    throw error;
+  }
   const result = rows[0];
   if (!result?.target_id) return c.json({ detail: "Product not found" }, 404);
   if (result.has_movements) return c.json({ detail: "Cannot delete a product with stock movement history" }, 409);
   if (result.has_order_items) return c.json({ detail: "Cannot delete a product that appears in existing orders" }, 409);
-  if (result.has_image) return c.json({ detail: "Delete the product image before deleting this product" }, 409);
   return c.json({ message: "Product deleted successfully" });
 }
 
