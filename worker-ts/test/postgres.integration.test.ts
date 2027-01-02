@@ -149,7 +149,7 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     });
-    expect(paymentInit.status).toBe(422);
+    expect(paymentInit.status).toBe(503); // Payment provider secret is intentionally absent in CI.
     expect(apiLimitCalls.some(call => call.delta === 5)).toBe(true);
   });
 
