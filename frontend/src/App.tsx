@@ -70,10 +70,18 @@ function AppShell({ identity, onLogout }: { identity: Identity; onLogout: () => 
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
-      const [metrics, productRows, orderRows] = await Promise.all([api.dashboard(), api.products(), api.orders()]);
-      setDashboard(metrics); setProducts(productRows); setOrders(orderRows);
+      const results = await Promise.allSettled([api.dashboard(), api.products(), api.orders()]);
+      const authFailure = results.find(result => result.status === "rejected" && result.reason instanceof ApiError && result.reason.status === 401);
+      if (authFailure) { onLogout(); return; }
+
+      const [metrics, productRows, orderRows] = results;
+      if (metrics.status === "fulfilled") setDashboard(metrics.value);
+      if (productRows.status === "fulfilled") setProducts(productRows.value);
+      if (orderRows.status === "fulfilled") setOrders(orderRows.value);
+
+      const failedSections = results.flatMap((result, index) => result.status === "rejected" ? [["dashboard", "inventory", "orders"][index]] : []);
+      setError(failedSections.length ? `Some workspace data could not be loaded: ${failedSections.join(", ")}. Other available sections remain usable.` : "");
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) { onLogout(); return; }
       setError(err instanceof Error ? err.message : "Unable to load business data.");
     } finally { setLoading(false); }
   }, [onLogout]);
