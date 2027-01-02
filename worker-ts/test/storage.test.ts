@@ -53,6 +53,31 @@ describe("Backblaze B2 product image routes", () => {
   });
 });
 
+describe("Backblaze storage feature gate", () => {
+  it("reports disabled without exposing configuration details when B2 is absent", async () => {
+    const response = await app.request("/v2/storage/status", {
+      headers: { Authorization: "Bearer test-token" },
+    }, env as never);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ product_images_enabled: false });
+  });
+
+  it("reports enabled only when the complete regional bucket configuration is valid", async () => {
+    const response = await app.request("/v2/storage/status", {
+      headers: { Authorization: "Bearer test-token" },
+    }, {
+      ...env,
+      B2_ENDPOINT: "https://s3.us-west-004.backblazeb2.com",
+      B2_REGION: "us-west-004",
+      B2_BUCKET: "iskora-product-media",
+      B2_KEY_ID: "example-key-id",
+      B2_APPLICATION_KEY: "example-secret-value",
+    } as never);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ product_images_enabled: true });
+  });
+});
+
 describe("Backblaze S3-compatible signing", () => {
   it("creates short-lived SigV4 URLs without exposing application credentials", async () => {
     const configured = {
