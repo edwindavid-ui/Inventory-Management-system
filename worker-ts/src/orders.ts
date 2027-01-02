@@ -465,7 +465,7 @@ export async function listCustomerOrders(c: Ctx) {
 }
 
 export async function deleteOrder(c: Ctx) {
-  if (![ "owner", "admin", "manager" ].includes(c.get("identity").role)) {
+  if (![ "owner", "admin" ].includes(c.get("identity").role)) {
     return c.json({ detail: "Insufficient role permissions" }, 403);
   }
   const orderId = Number(c.req.param("orderId"));
