@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { AppVariables, Env } from "./env";
-import { createRequestDatabase } from "./db";
+import { createRequestDatabase, type SqlTag } from "./db";
 import { loadActiveIdentity } from "./security";
 import { authRoutes, logoutSession } from "./auth";
 import { memberRoutes } from "./members";
@@ -11,6 +11,16 @@ import { listOrders, createOrder, getOrder, addOrderItem, updateOrderItem, updat
 import { initializePayment, verifyPayment, paystackWebhook } from "./payments";
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+
+function requestDatabase(env: Env): SqlTag {
+  let adapter: SqlTag | undefined;
+  const getAdapter = () => adapter ??= createRequestDatabase(env);
+  const sql = ((strings: TemplateStringsArray, ...values: unknown[]) =>
+    getAdapter()(strings, ...values)) as SqlTag;
+  sql.transaction = (statements) => getAdapter().transaction(statements);
+  sql.close = async () => { if (adapter) await adapter.close?.(); };
+  return sql;
+}
 
 app.use("*", async (c, next) => {
   const configured = (c.env.CORS_ALLOWED_ORIGINS ?? "")
@@ -32,7 +42,7 @@ app.use("*", async (c, next) => {
 
 // A lazy SQL client is scoped to this request, never shared across invocations.
 app.use("*", async (c, next) => {
-  const sql = createRequestDatabase(c.env);
+  const sql = requestDatabase(c.env);
   c.set("db", sql);
   try {
     await next();
