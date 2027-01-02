@@ -9,6 +9,8 @@ export interface SqlQuery extends PromiseLike<Rows> {
 export interface SqlTag {
   (strings: TemplateStringsArray, ...values: unknown[]): SqlQuery;
   transaction(statements: SqlQuery[]): Promise<Rows[]>;
+  /** Node test cleanup only; Workers rely on invocation lifecycle cleanup. */
+  close?(): Promise<void>;
 }
 
 function createQuery(
@@ -76,6 +78,10 @@ export function createRequestDatabase(env: Env): SqlTag {
       if (begun) { try { await client.query("ROLLBACK"); } catch { /* Preserve original error. */ } }
       throw error;
     }
+  });
+  sql.close = () => serialized(async () => {
+    if (!connecting) return;
+    try { await connecting; await client.end(); } catch { /* Test cleanup is best-effort. */ }
   });
   return sql;
 }
