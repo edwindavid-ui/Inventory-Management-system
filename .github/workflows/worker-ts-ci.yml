@@ -139,7 +139,7 @@ jobs:
               raise SystemExit(f"staging CORS preflight failed for local frontend: HTTP {status} headers={headers} body={body}")
           if headers.get("Access-Control-Allow-Credentials", "").lower() != "true":
               raise SystemExit("staging CORS credentials header is missing")
-          denied_status, denied_headers = preflight("https://unapproved-origin.example")
+          denied_status, denied_headers, denied_body = preflight("https://unapproved-origin.example")
           if "Access-Control-Allow-Origin" in denied_headers:
               raise SystemExit("staging CORS unexpectedly allowed an unapproved origin")
           print("CORS preflight passed for localhost:5173; unapproved origin was not allowed.")
