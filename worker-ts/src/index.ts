@@ -107,8 +107,15 @@ app.use("/v2/*", async (c, next) => {
     let result: { success: boolean };
     try {
       const identity = c.get("identity");
+      const method = c.req.method.toUpperCase();
+      const path = c.req.path;
+      const delta = path.startsWith("/v2/analytics/") ? 4
+        : path === "/v2/payments/initialize" ? 5
+        : ["POST", "PUT", "PATCH", "DELETE"].includes(method) ? 2
+        : 1;
       result = await limiter.limit({
         key: `tenant:${identity.tenantId}:user:${identity.userId}`,
+        delta,
       });
     } catch {
       return c.json({ detail: "API rate limiting is temporarily unavailable" }, 503);
