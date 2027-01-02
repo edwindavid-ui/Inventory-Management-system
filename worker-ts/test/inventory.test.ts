@@ -58,6 +58,21 @@ describe("inventory collection pagination", () => {
     expect(mocks.database).not.toHaveBeenCalled();
   });
 
+  it("rejects oversized declared request bodies before database access", async () => {
+    const response = await request("/v2/products", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Content-Length": "1048577",
+      },
+      body: "{}",
+    }, env);
+    expect(response.status).toBe(413);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("X-Request-ID")).toBeTruthy();
+    expect(mocks.database).not.toHaveBeenCalled();
+  });
+
   it("accepts bounded product pagination", async () => {
     const response = await request("/v2/products?skip=20&limit=25", {}, env);
     expect(response.status).toBe(200);
