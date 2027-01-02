@@ -21,7 +21,7 @@ const customerInput = z.object({
 
 async function scoped<T>(c: Ctx, query: (sql: ReturnType<typeof database>, tenantId: number) => any): Promise<T> {
   const identity = c.get("identity");
-  const sql = database(c.env);
+  const sql = c.get("db");
   // RLS context is set transaction-locally and the actual tenant query runs
   // in that same PostgreSQL transaction. Explicit tenant predicates remain.
   const tenantId = identity.tenantId;
