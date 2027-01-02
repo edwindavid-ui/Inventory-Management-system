@@ -25,7 +25,7 @@ describe("exact naira-to-kobo conversion", () => {
 const env = {
   APP_ENV: "test",
   HYPERDRIVE: { connectionString: "postgresql://invalid:invalid@localhost/test" },
-  PAYSTACK_WEBHOOK_SECRET: "test-webhook-secret",
+  PAYSTACK_SECRET_KEY: "test-paystack-api-secret",
 } as never;
 
 describe("Paystack route protection", () => {
@@ -73,21 +73,36 @@ async function sign(body: string, secret: string): Promise<string> {
   return Array.from(signature, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-describe("Paystack webhook secret rotation", () => {
-  it("accepts a signature made with the configured previous webhook secret", async () => {
+async function signNewWebhook(body: string, secret: string, timestamp = Math.floor(Date.now() / 1000)) {
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-512" }, false, ["sign"],
+  );
+  const message = `${timestamp}.${body}`;
+  const signature = new Uint8Array(
+    await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message)),
+  );
+  const hex = Array.from(signature, byte => byte.toString(16).padStart(2, "0")).join("");
+  return `t=${timestamp},v1=whk_test-key:${hex}`;
+}
+
+describe("Paystack current webhook signing secret", () => {
+  const signingSecret = "whsec_test-current-secret";
+  const rotatedEnv = {
+    APP_ENV: "test",
+    HYPERDRIVE: { connectionString: "postgresql://invalid:invalid@localhost/test" },
+    PAYSTACK_WEBHOOK_SECRET: signingSecret,
+    PAYSTACK_WEBHOOK_SECRET_PREVIOUS: "whsec_test-previous-secret",
+  } as never;
+
+  it("accepts Paystack-Signature using timestamp.raw-body HMAC-SHA512", async () => {
     const body = JSON.stringify({ event: "charge.failed", data: { reference: "PAY-ROTATE-001" } });
-    const signature = await sign(body, "previous-webhook-secret");
+    const signature = await signNewWebhook(body, signingSecret);
     const sqlMock = Object.assign(vi.fn(async () => []), { transaction: vi.fn(async () => []) });
     vi.mocked(database).mockReturnValue(sqlMock as never);
-    const rotatedEnv = {
-      APP_ENV: "test",
-      HYPERDRIVE: { connectionString: "postgresql://invalid:invalid@localhost/test" },
-      PAYSTACK_WEBHOOK_SECRET: "current-webhook-secret",
-      PAYSTACK_WEBHOOK_SECRET_PREVIOUS: "previous-webhook-secret",
-    } as never;
     const response = await app.request("/payments/webhook", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-paystack-signature": signature },
+      headers: { "Content-Type": "application/json", "Paystack-Signature": signature },
       body,
     }, rotatedEnv);
     expect(response.status).toBe(404);
@@ -95,20 +110,42 @@ describe("Paystack webhook secret rotation", () => {
     expect(vi.mocked(database)).toHaveBeenCalled();
   });
 
-  it("rejects a signature that matches neither the current nor previous secret", async () => {
-    const body = JSON.stringify({ event: "charge.failed", data: { reference: "PAY-ROTATE-002" } });
-    const signature = await sign(body, "retired-webhook-secret");
-    const rotatedEnv = {
-      APP_ENV: "test",
-      HYPERDRIVE: { connectionString: "postgresql://invalid:invalid@localhost/test" },
-      PAYSTACK_WEBHOOK_SECRET: "current-webhook-secret",
-      PAYSTACK_WEBHOOK_SECRET_PREVIOUS: "previous-webhook-secret",
-    } as never;
+  it("accepts a previous signing secret during rotation", async () => {
+    const body = JSON.stringify({ event: "charge.failed", data: { reference: "PAY-ROTATE-003" } });
+    const signature = await signNewWebhook(body, "whsec_test-previous-secret");
+    const sqlMock = Object.assign(vi.fn(async () => []), { transaction: vi.fn(async () => []) });
+    vi.mocked(database).mockReturnValue(sqlMock as never);
     const response = await app.request("/payments/webhook", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-paystack-signature": signature },
+      headers: { "Content-Type": "application/json", "Paystack-Signature": signature },
       body,
     }, rotatedEnv);
+    expect(response.status).toBe(404);
+  });
+
+  it("rejects expired signatures", async () => {
+    const body = JSON.stringify({ event: "charge.failed", data: { reference: "PAY-ROTATE-004" } });
+    const signature = await signNewWebhook(body, signingSecret, Math.floor(Date.now() / 1000) - 301);
+    const response = await app.request("/payments/webhook", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Paystack-Signature": signature },
+      body,
+    }, rotatedEnv);
+    expect(response.status).toBe(401);
+  });
+
+  it("does not downgrade to the legacy header when the new header is invalid", async () => {
+    const body = JSON.stringify({ event: "charge.failed", data: { reference: "PAY-ROTATE-005" } });
+    const legacy = await sign(body, "test-paystack-api-secret");
+    const response = await app.request("/payments/webhook", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Paystack-Signature": "t=1,v1=whk_bad:" + "0".repeat(128),
+        "x-paystack-signature": legacy,
+      },
+      body,
+    }, { ...rotatedEnv, PAYSTACK_SECRET_KEY: "test-paystack-api-secret" } as never);
     expect(response.status).toBe(401);
   });
 });
@@ -119,7 +156,7 @@ describe("Paystack webhook reconciliation guards", () => {
       event: "charge.success",
       data: { reference: "PAY-123456", amount: 25000000, currency: "USD", status: "success" },
     });
-    const signature = await sign(body, "test-webhook-secret");
+    const signature = await sign(body, "test-paystack-api-secret");
     const response = await app.request("/payments/webhook", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-paystack-signature": signature },
