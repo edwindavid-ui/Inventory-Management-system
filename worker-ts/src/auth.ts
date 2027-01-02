@@ -231,9 +231,14 @@ auth.post("/recovery/reset", async (c) => {
   const sql = c.get("db");
   try {
     const rows = await sql`
-      WITH consumed AS (
-        UPDATE password_reset_tokens SET consumed_at = NOW()
+      WITH token_owner AS (
+        SELECT user_id FROM password_reset_tokens
         WHERE token_hash = ${tokenHash} AND consumed_at IS NULL AND expires_at > NOW()
+        FOR UPDATE
+      ),
+      consumed AS (
+        UPDATE password_reset_tokens SET consumed_at = NOW()
+        WHERE user_id IN (SELECT user_id FROM token_owner) AND consumed_at IS NULL
         RETURNING user_id
       ),
       updated AS (
@@ -244,11 +249,6 @@ auth.post("/recovery/reset", async (c) => {
       revoked AS (
         UPDATE refresh_token_sessions SET revoked_at = NOW()
         WHERE user_id IN (SELECT id FROM updated) AND revoked_at IS NULL
-        RETURNING id
-      ),
-      invalidate_other_tokens AS (
-        UPDATE password_reset_tokens SET consumed_at = NOW()
-        WHERE user_id IN (SELECT id FROM updated) AND consumed_at IS NULL
         RETURNING id
       )
       SELECT id FROM updated
