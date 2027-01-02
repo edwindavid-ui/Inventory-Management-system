@@ -1,0 +1,32 @@
+{
+  "name": "iskora-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-31",
+  "placement": { "mode": "smart" },
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "vars": {
+    "APP_ENV": "production",
+    "TRUST_PROXY_HEADERS": "true",
+    "CORS_ALLOWED_ORIGINS": "https://iskora.pages.dev"
+  },
+  "ratelimits": [
+    {
+      "name": "AUTH_RATE_LIMITER",
+      "namespace_id": "867530923",
+      "simple": { "limit": 10, "period": 60 }
+    },
+    {
+      "name": "API_RATE_LIMITER",
+      "namespace_id": "867530924",
+      "simple": { "limit": 120, "period": 60 }
+    }
+  ],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "f338ae7b23734dc888604cd01dc907d8"
+    }
+  ],
+  "compatibility_flags": ["nodejs_compat"]
+}
