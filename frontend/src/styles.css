@@ -40,4 +40,6 @@
 .overview-scene canvas{display:block;width:100%;height:100%;pointer-events:auto;touch-action:pan-y}
 .scene-fallback{height:180px;background:radial-gradient(ellipse at 55% 55%,rgba(20,125,117,.16),transparent 68%)}
 @media(max-width:720px){.overview-intro{min-height:220px;padding-bottom:18px}.overview-intro>div:first-child{max-width:78%;padding-top:16px}.overview-scene{width:70%;opacity:.62;right:-8%;top:35px}.overview-intro h2{font-size:27px}.overview-intro p{max-width:250px;font-size:11px}}
-@media(prefers-reduced-motion:reduce){.overview-scene{opacity:.45}}
+
+/* ISKORA scene motion remains enabled on touch devices and mobile viewports. */
+@media(max-width:720px){.overview-scene{opacity:1}.overview-scene canvas{min-height:150px}}
