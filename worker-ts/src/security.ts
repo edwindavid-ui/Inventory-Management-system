@@ -69,11 +69,12 @@ export async function verifyPassword(password: string, encodedHash: string): Pro
 export async function loadActiveIdentity(
   token: string,
   env: Env,
+  requestSql?: ReturnType<typeof database>,
 ): Promise<Identity> {
   const claims = await verifyAccessToken(token, env);
   const userId = Number(claims.sub);
   const tenantId = Number(claims.tenant_id);
-  const sql = database(env);
+  const sql = requestSql ?? database(env);
   const rows = await sql`
     SELECT m.user_id, m.tenant_id, m.role, u.email
     FROM memberships AS m
