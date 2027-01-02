@@ -129,9 +129,10 @@ export async function verifyPassword(password: string, encodedHash: string): Pro
       iterations,
       memorySize,
       hashLength: expected.length,
-      outputType: "binary",
+      outputType: "encoded",
     });
-    return actual instanceof Uint8Array && constantTimeEqual(actual, expected);
+    return typeof actual === "string" &&
+      constantTimeEqual(encoder.encode(actual), encoder.encode(encodedHash));
   } catch {
     return false;
   }
