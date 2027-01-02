@@ -28,6 +28,7 @@ const env = {
   APP_ENV: "test",
   JWT_SECRET_KEY: "test-secret-that-is-long-enough-for-tests",
   HYPERDRIVE: { connectionString: "postgresql://invalid:invalid@localhost/test" },
+  API_RATE_LIMITER: { limit: async () => ({ success: true }) },
 } as never;
 
 function setupDatabase(rows: unknown[] = []) {
