@@ -8,7 +8,6 @@ export default function InventoryScene() {
     const host = hostRef.current;
     if (!host) return;
 
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
@@ -90,7 +89,6 @@ export default function InventoryScene() {
     }
 
     const boxGeometry = new THREE.BoxGeometry(0.72, 0.72, 0.72);
-    const boxMaterials = [navy, teal, amber];
     const stock = new THREE.InstancedMesh(boxGeometry, navy, 15);
     const dummy = new THREE.Object3D();
     const colors = [0x147d75, 0x182b3a, 0xb7791f, 0x668c87, 0x29495a];
@@ -147,7 +145,7 @@ export default function InventoryScene() {
 
     const observer = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
-      if (visible && !reducedMotion && !frame) frame = requestAnimationFrame(tick);
+      if (visible && !frame) frame = requestAnimationFrame(tick);
     }, { threshold: 0.05 });
     observer.observe(host);
 
@@ -182,10 +180,10 @@ export default function InventoryScene() {
       pulse = Math.max(0, pulse - delta * 1.6);
       tealLight.intensity = 17 + pulse * 9;
       render();
-      if (!reducedMotion) frame = requestAnimationFrame(tick);
+      frame = requestAnimationFrame(tick);
     }
     render();
-    if (!reducedMotion && visible) frame = requestAnimationFrame(tick);
+    if (visible) frame = requestAnimationFrame(tick);
 
     const onContextLost = (event: Event) => {
       event.preventDefault();
