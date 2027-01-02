@@ -15,8 +15,8 @@ depends_on = None
 def upgrade() -> None:
     op.create_table(
         "product_images",
-        sa.Column("tenant_id", sa.BigInteger(), nullable=False),
-        sa.Column("product_id", sa.BigInteger(), nullable=False),
+        sa.Column("tenant_id", sa.Integer(), nullable=False),
+        sa.Column("product_id", sa.Integer(), nullable=False),
         sa.Column("object_key", sa.Text(), nullable=False),
         sa.Column("content_type", sa.String(length=32), nullable=False),
         sa.Column("byte_size", sa.Integer(), nullable=False),
@@ -42,6 +42,15 @@ def upgrade() -> None:
         WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::bigint)
     """)
     op.create_index("ix_product_images_tenant_created", "product_images", ["tenant_id", "created_at"])
+    op.execute("""
+        DO $grant$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'inventory_app') THEN
+                GRANT SELECT, INSERT, UPDATE, DELETE ON product_images TO inventory_app;
+            END IF;
+        END;
+        $grant$
+    """)
 
 
 def downgrade() -> None:
