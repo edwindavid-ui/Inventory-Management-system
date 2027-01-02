@@ -29,8 +29,8 @@ function storageConfig(env: Env) {
   return { endpoint, region: B2_REGION, bucket: B2_BUCKET, keyId: B2_KEY_ID, secret: B2_APPLICATION_KEY };
 }
 const encoder = new TextEncoder();
-function hex(bytes: ArrayBuffer) {
-  return [...new Uint8Array(bytes)].map((v) => v.toString(16).padStart(2, "0")).join("");
+function hex(bytes: ArrayBuffer | Uint8Array) {
+  return [...(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes))].map((v) => v.toString(16).padStart(2, "0")).join("");
 }
 async function sha256(value: string) {
   return hex(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
@@ -45,7 +45,7 @@ function encode(value: string) {
 function canonicalQuery(values: Record<string, string>) {
   return Object.entries(values)
     .map(([key, value]) => [encode(key), encode(value)] as const)
-    .sort(([ak, av], [bk, bv]) => ak.localeCompare(bk) || av.localeCompare(bv))
+    .sort(([ak, av], [bk, bv]) => ak < bk ? -1 : ak > bk ? 1 : av < bv ? -1 : av > bv ? 1 : 0)
     .map(([key, value]) => `${key}=${value}`).join("&");
 }
 async function presign(env: Env, method: "GET" | "PUT" | "HEAD" | "DELETE", key: string, contentType?: string) {
@@ -177,13 +177,16 @@ export async function deleteProductImage(c: Ctx) {
   const productId = productIdFrom(c);
   if (!productId) return c.json({ detail: "Invalid product identifier" }, 422);
   const rows = await tenantRows<{ object_key: string }>(c, (sql, tenantId) => sql`
-    DELETE FROM product_images WHERE tenant_id = ${tenantId} AND product_id = ${productId}
-    RETURNING object_key
+    SELECT object_key FROM product_images WHERE tenant_id = ${tenantId} AND product_id = ${productId}
   `);
   if (!rows[0]) return c.json({ detail: "Product image not found" }, 404);
   const response = await fetch(await presign(c.env, "DELETE", rows[0].object_key), { method: "DELETE" });
   if (!response.ok && response.status !== 404) {
-    return c.json({ detail: "Image record removed, but object cleanup needs retry" }, 502);
+    return c.json({ detail: "Image object could not be deleted; metadata was retained for retry" }, 502);
   }
+  await tenantRows(c, (sql, tenantId) => sql`
+    DELETE FROM product_images WHERE tenant_id = ${tenantId} AND product_id = ${productId}
+      AND object_key = ${rows[0].object_key}
+  `);
   return c.json({ message: "Product image deleted" });
 }
