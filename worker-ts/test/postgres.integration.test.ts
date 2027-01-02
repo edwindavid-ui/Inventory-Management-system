@@ -10,9 +10,13 @@ const authMock = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../src/security", () => ({
-  loadActiveIdentity: vi.fn(async () => authMock.identity),
-}));
+vi.mock("../src/security", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/security")>();
+  return {
+    ...actual,
+    loadActiveIdentity: vi.fn(async () => authMock.identity),
+  };
+});
 
 import app from "../src/index";
 
