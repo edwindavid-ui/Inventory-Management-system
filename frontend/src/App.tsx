@@ -180,6 +180,12 @@ function OrderDetail({ orderId, onBack }: { orderId: number; onBack: () => void 
       setReference(payment.reference);
       setMessage("Payment initialized. Open the secure Paystack checkout, complete the test payment, then return here to verify it.");
     } catch (err) {
+      const uncertainReference = err instanceof ApiError && err.payload && typeof err.payload === "object" && "reference" in err.payload
+        ? String((err.payload as { reference: unknown }).reference) : "";
+      if (uncertainReference) {
+        setReference(uncertainReference);
+        setMessage("The payment provider response was uncertain. Do not start another attempt; verify this reference first.");
+      }
       setError(err instanceof Error ? err.message : "Unable to initialize payment.");
     } finally { setBusy(false); }
   };
@@ -221,7 +227,7 @@ function OrderDetail({ orderId, onBack }: { orderId: number; onBack: () => void 
     {error && <div className="notice-error" role="alert">{error}</div>}
     {message && <div className="payment-notice" role="status">{message}</div>}
     {order.payment_status !== "paid" && order.status === "pending" && order.items.length > 0 && <div className="payment-actions">
-      <button className="button button-primary" disabled={busy || Boolean(authorizationUrl)} onClick={() => void startPayment()}>{busy ? "Please wait…" : "Initialize Paystack payment"}</button>
+      <button className="button button-primary" disabled={busy || Boolean(authorizationUrl) || Boolean(reference)} onClick={() => void startPayment()}>{busy ? "Please wait…" : reference ? "Payment attempt awaiting verification" : "Initialize Paystack payment"}</button>
       {authorizationUrl && <a className="button button-secondary" href={authorizationUrl} target="_blank" rel="noopener noreferrer">Open secure checkout ↗</a>}
       {reference && <button className="button button-secondary" disabled={busy} onClick={() => void verifyPayment()}>{busy ? "Verifying…" : "I have completed payment — verify"}</button>}
     </div>}
