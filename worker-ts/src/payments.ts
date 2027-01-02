@@ -159,23 +159,84 @@ export async function verifyPayment(c: Ctx) {
   return c.json({ reference, status: "success", requires_refund: reconciled.requires_refund ?? false, ...(reconciled.reason ? { reason: reconciled.reason } : {}) });
  } catch (e) { console.error("Payment reconciliation failed", e instanceof Error ? e.name : "unknown"); return c.json({ detail: "Payment verified by provider but database reconciliation failed; retry verification" }, 503); }
 }
-export async function paystackWebhook(c: Context<{ Bindings: Env; Variables: AppVariables }>) {
- const secrets = [c.env.PAYSTACK_WEBHOOK_SECRET ?? c.env.PAYSTACK_SECRET_KEY, c.env.PAYSTACK_WEBHOOK_SECRET_PREVIOUS]
-  .filter((value): value is string => typeof value === "string" && value.length > 0);
- if (secrets.length === 0) return c.json({ detail: "Webhook is not configured" }, 503);
- const body = await c.req.text(); const signature = c.req.header("x-paystack-signature") ?? "";
- if (!/^[a-f0-9]{128}$/i.test(signature)) return c.json({ detail: "Invalid webhook signature" }, 401);
- const supplied = new Uint8Array(signature.match(/.{2}/g)!.map(x => parseInt(x, 16)));
+async function hmacSha512(secret: string, message: Uint8Array): Promise<Uint8Array> {
+ const key = await crypto.subtle.importKey(
+  "raw", new TextEncoder().encode(secret),
+  { name: "HMAC", hash: "SHA-512" }, false, ["sign"],
+ );
+ return new Uint8Array(await crypto.subtle.sign("HMAC", key, message));
+}
+
+function constantTimeEqual(left: Uint8Array, right: Uint8Array): boolean {
+ if (left.length !== right.length) return false;
+ let difference = 0;
+ for (let index = 0; index < left.length; index++) difference |= left[index] ^ right[index];
+ return difference === 0;
+}
+
+async function verifyPaystackSigningSecret(
+ rawBody: Uint8Array, header: string, secrets: string[], nowSeconds = Math.floor(Date.now() / 1000),
+): Promise<boolean> {
+ let timestamp: number | undefined;
+ const signatures: string[] = [];
+ for (const part of header.split(",")) {
+  const separator = part.indexOf("=");
+  if (separator < 1) continue;
+  const name = part.slice(0, separator).trim();
+  const value = part.slice(separator + 1).trim();
+  if (name === "t") {
+   if (timestamp !== undefined || !/^\\d+$/.test(value)) return false;
+   timestamp = Number(value);
+  } else if (name === "v1") {
+   const colon = value.indexOf(":");
+   if (colon > 0) {
+    const keyId = value.slice(0, colon);
+    const signature = value.slice(colon + 1);
+    if (/^whk_[A-Za-z0-9_-]+$/.test(keyId) && /^[a-f0-9]{128}$/.test(signature)) signatures.push(signature);
+   }
+  }
+ }
+ if (timestamp === undefined || !Number.isSafeInteger(timestamp) ||
+     Math.abs(nowSeconds - timestamp) > 300 || signatures.length === 0) return false;
+ const prefix = new TextEncoder().encode(`${timestamp}.`);
+ const message = new Uint8Array(prefix.length + rawBody.length);
+ message.set(prefix); message.set(rawBody, prefix.length);
  let matched = 0;
  for (const secret of secrets) {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
-  const expected = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
-  let diff = 0;
-  for (let i = 0; i < 64; i++) diff |= expected[i] ^ supplied[i];
-  matched |= Number(diff === 0);
+  const expected = await hmacSha512(secret, message);
+  const expectedHex = Array.from(expected, byte => byte.toString(16).padStart(2, "0")).join("");
+  for (const signature of signatures) {
+   // Compare decoded fixed-length bytes, without early exit on matching bytes.
+   const supplied = new Uint8Array(signature.match(/.{2}/g)!.map(byte => Number.parseInt(byte, 16)));
+   matched |= Number(constantTimeEqual(expected, supplied));
+  }
  }
- if (matched !== 1) return c.json({ detail: "Invalid webhook signature" }, 401);
- let event: unknown; try { event = JSON.parse(body); } catch { return c.json({ detail: "Invalid JSON" }, 400); }
+ return matched === 1;
+}
+
+async function verifyLegacyPaystackSignature(rawBody: Uint8Array, signature: string, secret: string): Promise<boolean> {
+ if (!/^[a-f0-9]{128}$/i.test(signature)) return false;
+ const supplied = new Uint8Array(signature.match(/.{2}/g)!.map(byte => Number.parseInt(byte, 16)));
+ return constantTimeEqual(await hmacSha512(secret, rawBody), supplied);
+}
+
+export async function paystackWebhook(c: Context<{ Bindings: Env; Variables: AppVariables }>) {
+ const signingSecrets = [c.env.PAYSTACK_WEBHOOK_SECRET, c.env.PAYSTACK_WEBHOOK_SECRET_PREVIOUS]
+  .filter((value): value is string => typeof value === "string" && value.length > 0);
+ const legacySecret = c.env.PAYSTACK_SECRET_KEY;
+ if (signingSecrets.length === 0 && !legacySecret) return c.json({ detail: "Webhook is not configured" }, 503);
+ const rawBody = new Uint8Array(await c.req.arrayBuffer());
+ const signingHeader = c.req.header("paystack-signature");
+ const legacyHeader = c.req.header("x-paystack-signature") ?? "";
+ let verified = false;
+ if (signingHeader) {
+  // Never downgrade to the deprecated header when a new-format header is present but invalid.
+  verified = await verifyPaystackSigningSecret(rawBody, signingHeader, signingSecrets);
+ } else if (legacySecret && legacyHeader) {
+  verified = await verifyLegacyPaystackSignature(rawBody, legacyHeader, legacySecret);
+ }
+ if (!verified) return c.json({ detail: "Invalid webhook signature" }, 401);
+ let event: unknown; try { event = JSON.parse(new TextDecoder().decode(rawBody)); } catch { return c.json({ detail: "Invalid JSON" }, 400); }
  const parsed = z.object({
   event: z.string(),
   data: z.object({
