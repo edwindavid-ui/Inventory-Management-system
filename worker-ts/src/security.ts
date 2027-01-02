@@ -9,8 +9,8 @@ import { database } from "./db";
 // binaries. Cloudflare workerd forbids that operation, so register the
 // precompiled modules once before handling staging/production requests.
 let wasmConfigured = false;
-export function configurePasswordHashing(env: Env): void {
-  if (env.APP_ENV === "test" || wasmConfigured) return;
+export function configurePasswordHashing(env?: Env): void {
+  if (!env || env.APP_ENV === "test" || wasmConfigured) return;
   void setWASMModules({ argon2WASM, blake2bWASM });
   wasmConfigured = true;
 }
@@ -85,7 +85,8 @@ function constantTimeEqual(left: Uint8Array, right: Uint8Array): boolean {
 }
 
 /** Hash with Argon2id using precompiled WASM modules supported by Cloudflare Workers. */
-export async function hashPassword(password: string): Promise<string> {
+export async function hashPassword(password: string, env?: Env): Promise<string> {
+  configurePasswordHashing(env);
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const encoded = await argon2id({
     password,
@@ -104,7 +105,8 @@ export async function hashPassword(password: string): Promise<string> {
  * Verify standard Argon2id v=19 hashes, including existing Python/hash-wasm
  * hashes. Bounds are checked before allocating memory from stored parameters.
  */
-export async function verifyPassword(password: string, encodedHash: string): Promise<boolean> {
+export async function verifyPassword(password: string, encodedHash: string, env?: Env): Promise<boolean> {
+  configurePasswordHashing(env);
   const match = /^\$argon2id\$v=19\$m=(\d+),t=(\d+),p=(\d+)\$([A-Za-z0-9+/_-]+)\$([A-Za-z0-9+/_-]+)$/.exec(encodedHash);
   if (!match) return false;
 
