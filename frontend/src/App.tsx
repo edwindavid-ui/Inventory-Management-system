@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { api, clearSession, hasSessionHint, login, logout, register, restoreSession, ApiError } from "./api";
 import type { Dashboard, Identity, Order, Product } from "./types";
 
-type View = "overview" | "inventory" | "orders";
+type View = "overview" | "inventory" | "orders" | "order-detail";
 type AuthMode = "login" | "register";
 
 const money = (value: number | string) => new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(Number(value || 0));
@@ -62,6 +62,7 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void }) {
 
 function AppShell({ identity, onLogout }: { identity: Identity; onLogout: () => void }) {
   const [view, setView] = useState<View>("overview");
+  const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -87,7 +88,7 @@ function AppShell({ identity, onLogout }: { identity: Identity; onLogout: () => 
   }, [onLogout]);
   useEffect(() => { void load(); }, [load]);
 
-  const title = view === "overview" ? "Overview" : view === "inventory" ? "Inventory" : "Orders";
+  const title = view === "overview" ? "Overview" : view === "inventory" ? "Inventory" : view === "orders" ? "Orders" : `Order #${selectedOrderId ?? ""}`;
   return <div className="app-frame">
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark">I</span><span>ISKORA</span></div>
@@ -109,7 +110,8 @@ function AppShell({ identity, onLogout }: { identity: Identity; onLogout: () => 
         {loading ? <div className="loading-grid"><div className="skeleton hero-skeleton" /><div className="skeleton" /><div className="skeleton" /><div className="skeleton" /></div> : <>
           {view === "overview" && <Overview dashboard={dashboard} products={products} orders={orders} onInventory={() => setView("inventory")} />}
           {view === "inventory" && <Inventory products={products} />}
-          {view === "orders" && <Orders orders={orders} />}
+          {view === "orders" && <Orders orders={orders} onSelect={(id) => { setSelectedOrderId(id); setView("order-detail"); }} />}
+          {view === "order-detail" && selectedOrderId !== null && <OrderDetail orderId={selectedOrderId} onBack={() => setView("orders")} />}
         </>}
       </div>
     </main>
@@ -149,8 +151,82 @@ function OrderRows({ orders }: { orders: Order[] }) {
 function Inventory({ products }: { products: Product[] }) {
   return <section className="panel full-panel"><div className="panel-heading"><div><span className="eyebrow">PRODUCT CATALOGUE</span><h3>All products</h3></div><span className="panel-tag">{products.length} loaded</span></div>{!products.length ? <div className="empty-state">No products yet. Product creation is the next inventory milestone.</div> : <div className="table-wrap"><table><thead><tr><th>PRODUCT</th><th>PRODUCT ID</th><th>QUANTITY</th><th>SELLING PRICE</th><th>STOCK STATUS</th></tr></thead><tbody>{products.map(p => <tr key={p.id}><td><strong>{p.name}</strong></td><td>#{p.id}</td><td>{p.quantity}</td><td>{money(p.price)}</td><td><span className={p.quantity <= 0 ? "stock-pill danger" : p.quantity <= 5 ? "stock-pill warning" : "stock-pill"}>{p.quantity <= 0 ? "Out of stock" : p.quantity <= 5 ? "Low stock" : "In stock"}</span></td></tr>)}</tbody></table></div>}</section>;
 }
-function Orders({ orders }: { orders: Order[] }) {
-  return <section className="panel full-panel"><div className="panel-heading"><div><span className="eyebrow">ORDER MANAGEMENT</span><h3>Recent orders</h3></div><span className="panel-tag">{orders.length} loaded</span></div>{!orders.length ? <div className="empty-state">Orders will appear here when customers place them.</div> : <div className="table-wrap"><table><thead><tr><th>ORDER</th><th>CUSTOMER</th><th>ORDER STATUS</th><th>PAYMENT</th></tr></thead><tbody>{orders.map(o => <tr key={o.id}><td><strong>#{o.id}</strong></td><td>{o.customer_name}<small className="table-sub">{o.customer_email}</small></td><td><span className="status-pill pending">{o.status}</span></td><td><span className={o.payment_status === "paid" ? "status-pill paid" : "status-pill pending"}>{o.payment_status}</span></td></tr>)}</tbody></table></div>}</section>;
+function Orders({ orders, onSelect }: { orders: Order[]; onSelect: (id: number) => void }) {
+  return <section className="panel full-panel"><div className="panel-heading"><div><span className="eyebrow">ORDER MANAGEMENT</span><h3>Recent orders</h3></div><span className="panel-tag">{orders.length} loaded</span></div>{!orders.length ? <div className="empty-state">Orders will appear here when customers place them.</div> : <div className="table-wrap"><table><thead><tr><th>ORDER</th><th>CUSTOMER</th><th>ORDER STATUS</th><th>PAYMENT</th></tr></thead><tbody>{orders.map(o => <tr key={o.id}><td><button className="text-button" onClick={() => onSelect(o.id)}>#{o.id} ↗</button></td><td>{o.customer_name}<small className="table-sub">{o.customer_email}</small></td><td><span className="status-pill pending">{o.status}</span></td><td><span className={o.payment_status === "paid" ? "status-pill paid" : "status-pill pending"}>{o.payment_status}</span></td></tr>)}</tbody></table></div>}</section>;
+}
+
+
+function OrderDetail({ orderId, onBack }: { orderId: number; onBack: () => void }) {
+  const [order, setOrder] = useState<Awaited<ReturnType<typeof api.order>> | null>(null);
+  const [authorizationUrl, setAuthorizationUrl] = useState("");
+  const [reference, setReference] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  const loadOrder = useCallback(async () => {
+    setError("");
+    try { setOrder(await api.order(orderId)); }
+    catch (err) { setError(err instanceof Error ? err.message : "Unable to load this order."); }
+  }, [orderId]);
+
+  useEffect(() => { void loadOrder(); }, [loadOrder]);
+
+  const startPayment = async () => {
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const payment = await api.initializePayment(orderId);
+      setAuthorizationUrl(payment.authorization_url);
+      setReference(payment.reference);
+      setMessage("Payment initialized. Open the secure Paystack checkout, complete the test payment, then return here to verify it.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to initialize payment.");
+    } finally { setBusy(false); }
+  };
+
+  const verifyPayment = async () => {
+    if (!reference) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const result = await api.verifyPayment(reference);
+      if (result.status === "success") {
+        await loadOrder();
+        setMessage(result.requires_refund
+          ? `Payment verified, but this order requires refund review: ${result.reason ?? "manual review"}.`
+          : "Payment verified successfully. The server has reconciled the order payment status.");
+      } else {
+        setMessage(`Payment status: ${result.status}. You can verify again after completing checkout.`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to verify payment.");
+    } finally { setBusy(false); }
+  };
+
+  if (!order && !error) return <section className="panel full-panel"><p>Loading order…</p></section>;
+  if (!order) return <section className="panel full-panel"><div className="notice-error" role="alert">{error}</div><button className="button button-secondary" onClick={onBack}>Back to orders</button></section>;
+
+  return <section className="panel full-panel order-detail">
+    <div className="panel-heading">
+      <div><span className="eyebrow">ORDER DETAILS</span><h3>Order #{order.order_id}</h3><p className="detail-customer">{order.customer_name} · {order.customer_email}</p></div>
+      <button className="button button-secondary" onClick={onBack}>← Back to orders</button>
+    </div>
+    <div className="order-state-grid">
+      <div><small>Order status</small><strong className="status-pill pending">{order.status}</strong></div>
+      <div><small>Payment status</small><strong className={order.payment_status === "paid" ? "status-pill paid" : "status-pill pending"}>{order.payment_status}</strong></div>
+      <div><small>Order total</small><strong>{money(order.total_amount)}</strong></div>
+    </div>
+    <div className="table-wrap"><table><thead><tr><th>PRODUCT</th><th>UNIT PRICE</th><th>QUANTITY</th><th>SUBTOTAL</th></tr></thead><tbody>
+      {order.items.map((item, index) => <tr key={`${item.product_id}-${index}`}><td>{item.product_name}</td><td>{money(item.unit_price)}</td><td>{item.quantity}</td><td>{money(item.subtotal)}</td></tr>)}
+    </tbody></table></div>
+    {error && <div className="notice-error" role="alert">{error}</div>}
+    {message && <div className="payment-notice" role="status">{message}</div>}
+    {order.payment_status !== "paid" && order.status === "pending" && order.items.length > 0 && <div className="payment-actions">
+      <button className="button button-primary" disabled={busy || Boolean(authorizationUrl)} onClick={() => void startPayment()}>{busy ? "Please wait…" : "Initialize Paystack payment"}</button>
+      {authorizationUrl && <a className="button button-secondary" href={authorizationUrl} target="_blank" rel="noopener noreferrer">Open secure checkout ↗</a>}
+      {reference && <button className="button button-secondary" disabled={busy} onClick={() => void verifyPayment()}>{busy ? "Verifying…" : "I have completed payment — verify"}</button>}
+    </div>}
+    {order.payment_status === "paid" && <p className="payment-notice">This order is marked paid by the server.</p>}
+  </section>;
 }
 
 export default function App() {
