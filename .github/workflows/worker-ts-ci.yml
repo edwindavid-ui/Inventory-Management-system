@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - rebuild/cloudflare-typescript-api
+      - feature/iskora-backblaze-b2-storage
   pull_request:
     branches:
       - main
+      - feature/frontend-foundation
 
 permissions:
   contents: read
