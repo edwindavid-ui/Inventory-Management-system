@@ -28,7 +28,7 @@ def upgrade() -> None:
             ["tenant_id", "product_id"],
             ["products.tenant_id", "products.id"],
             name="fk_product_images_product_tenant",
-            ondelete="CASCADE",
+            ondelete="RESTRICT",
         ),
         sa.CheckConstraint("content_type IN ('image/jpeg', 'image/png', 'image/webp')", name="ck_product_images_content_type"),
         sa.CheckConstraint("byte_size > 0 AND byte_size <= 5242880", name="ck_product_images_byte_size"),
