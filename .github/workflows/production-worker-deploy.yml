@@ -57,7 +57,7 @@ jobs:
               last = None
               for attempt in range(8):
                   try:
-                      req = urllib.request.Request(base + path, headers={"Accept":"application/json"})
+                      req = urllib.request.Request(base + path, headers={"Accept":"application/json","User-Agent":"iskora-production-smoke/1.0"})
                       with urllib.request.urlopen(req, timeout=15) as response:
                           payload = json.loads(response.read().decode())
                           if response.status == 200 and payload.get("status") == expected:
@@ -76,6 +76,7 @@ jobs:
                   "Origin":"https://iskora.pages.dev",
                   "Access-Control-Request-Method":"GET",
                   "Access-Control-Request-Headers":"authorization,content-type,x-request-id",
+                  "User-Agent":"iskora-production-smoke/1.0",
               },
           )
           try:
@@ -83,6 +84,7 @@ jobs:
           except HTTPError as error:
               response = error
           if response.status not in (200, 204) or response.headers.get("Access-Control-Allow-Origin") != "https://iskora.pages.dev":
-              raise SystemExit("Production CORS preflight failed")
+              body = response.read().decode("utf-8", "replace")
+              raise SystemExit(f"Production CORS preflight failed: HTTP {response.status} headers={dict(response.headers.items())} body={body}")
           print("Production health, readiness and Pages CORS checks passed.")
           PY
