@@ -28,6 +28,58 @@ function createQuery(
   };
 }
 
+/** Request-local PostgreSQL adapter; never share a client across Worker requests. */
+export function createRequestDatabase(env: Env): SqlTag {
+  const connectionString = env.HYPERDRIVE?.connectionString;
+  if (!connectionString) throw new Error("Staging database binding is unavailable");
+  const client = new Client({ connectionString });
+  let connecting: Promise<void> | undefined;
+  let queue: Promise<unknown> = Promise.resolve();
+  const serialized = <T>(work: () => Promise<T>): Promise<T> => {
+    const result = queue.then(work, work);
+    queue = result.then(() => undefined, () => undefined);
+    return result;
+  };
+  const ensureConnected = async () => {
+    if (!connecting) connecting = client.connect();
+    await connecting;
+  };
+  const run = (statement: SqlQuery): Promise<Rows> => serialized(async () => {
+    await ensureConnected();
+    const result = await client.query(statement.text, statement.values as never[]);
+    return result.rows as Rows;
+  });
+  const sql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+    let text = "";
+    for (let i = 0; i < strings.length; i++) {
+      text += strings[i];
+      if (i < values.length) text += "$" + (i + 1);
+    }
+    const statement = { text, values } as SqlQuery;
+    return createQuery(text, values, () => run(statement));
+  }) as SqlTag;
+  sql.transaction = (statements: SqlQuery[]): Promise<Rows[]> => serialized(async () => {
+    await ensureConnected();
+    let begun = false;
+    try {
+      await client.query("BEGIN");
+      begun = true;
+      const results: Rows[] = [];
+      for (const statement of statements) {
+        const result = await client.query(statement.text, statement.values as never[]);
+        results.push(result.rows as Rows);
+      }
+      await client.query("COMMIT");
+      begun = false;
+      return results;
+    } catch (error) {
+      if (begun) { try { await client.query("ROLLBACK"); } catch { /* Preserve original error. */ } }
+      throw error;
+    }
+  });
+  return sql;
+}
+
 export function database(env: Env): SqlTag {
   const connectionString = env.HYPERDRIVE?.connectionString;
   if (!connectionString) {
