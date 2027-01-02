@@ -10,8 +10,7 @@
   "vars": {
     "APP_ENV": "production",
     "TRUST_PROXY_HEADERS": "true",
-    "CORS_ALLOWED_ORIGINS": "https://iskora.pages.dev",
-    "AUTH_APP_URL": "https://iskora.pages.dev"
+    "CORS_ALLOWED_ORIGINS": "https://iskora.pages.dev"
   },
   "ratelimits": [
     {
