@@ -16,6 +16,8 @@ const json=(method:string,body:unknown):RequestInit=>({method,body:JSON.stringif
 const q=(v:Record<string,string|number|undefined>)=>{const p=new URLSearchParams();for(const[k,x]of Object.entries(v))if(x!==undefined)p.set(k,String(x));const s=p.toString();return s?`?${s}`:"";};
 export async function register(i:{business_name:string;business_slug:string;email:string;password:string}){const s=await request<Session>("/auth/register",json("POST",i),false);saveSession(s);return s;}
 export async function login(i:{email:string;password:string;business_slug:string}){const s=await request<Session>("/auth/login",json("POST",i),false);saveSession(s);return s;}
+export async function requestAccountRecovery(email:string){return request<{message:string}>("/auth/recovery/request",json("POST",{email}),false);}
+export async function resetAccountPassword(token:string,password:string){return request<{message:string}>("/auth/recovery/reset",json("POST",{token,password}),false);}
 export async function restoreSession(){if(accessToken)return true;return refreshSession();}
 export async function logout(){const refresh_token=readRefreshToken();try{if(refresh_token)await request("/v2/auth/logout",json("POST",{refresh_token}));}finally{clearSession();}}
 export const api={

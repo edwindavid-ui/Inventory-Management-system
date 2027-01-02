@@ -71,6 +71,41 @@ export default function AuthScene() {
     halo.position.set(0.1, 1.05, -0.7);
     rig.add(halo);
 
+    // A small constellation of glass-like stock markers gives the scene depth without
+    // turning the sign-in form into a GPU benchmark.
+    const constellation = new THREE.Group();
+    rig.add(constellation);
+    const floatingNodes: THREE.Mesh[] = [];
+    const nodeMaterials = [
+      new THREE.MeshPhysicalMaterial({ color: 0x70cbbd, metalness: 0.28, roughness: 0.2, transmission: 0.08, transparent: true, opacity: 0.86, clearcoat: 0.8 }),
+      new THREE.MeshStandardMaterial({ color: 0xd2a15c, metalness: 0.52, roughness: 0.24, transparent: true, opacity: 0.9 }),
+      new THREE.MeshPhysicalMaterial({ color: 0x8caeb9, metalness: 0.18, roughness: 0.18, transmission: 0.12, transparent: true, opacity: 0.72 }),
+    ];
+    const nodeGeometry = [
+      new THREE.IcosahedronGeometry(0.24, 1),
+      new THREE.OctahedronGeometry(0.2, 0),
+      new THREE.DodecahedronGeometry(0.18, 0),
+    ];
+    const nodePositions = [[-2.15, 1.85, 0.45], [2.05, 1.35, -0.35], [1.8, -0.25, 0.7], [-1.85, -0.2, -0.65], [0.15, 2.5, -1.05]];
+    nodePositions.forEach(([x, y, z], index) => {
+      const node = new THREE.Mesh(nodeGeometry[index % nodeGeometry.length], nodeMaterials[index % nodeMaterials.length]);
+      node.position.set(x, y, z);
+      node.userData.phase = index * 1.17;
+      node.userData.baseY = y;
+      constellation.add(node);
+      floatingNodes.push(node);
+    });
+    const motePositions = new Float32Array(72 * 3);
+    for (let i = 0; i < 72; i++) {
+      motePositions[i * 3] = (Math.random() - 0.5) * 6.8;
+      motePositions[i * 3 + 1] = (Math.random() - 0.5) * 4.8;
+      motePositions[i * 3 + 2] = (Math.random() - 0.5) * 2.2 - 1.1;
+    }
+    const moteGeometry = new THREE.BufferGeometry();
+    moteGeometry.setAttribute("position", new THREE.BufferAttribute(motePositions, 3));
+    const motes = new THREE.Points(moteGeometry, new THREE.PointsMaterial({ color: 0xa7e2d8, size: 0.018, transparent: true, opacity: 0.62, sizeAttenuation: true }));
+    constellation.add(motes);
+
     const resize = () => {
       const width = Math.max(1, host.clientWidth);
       const height = Math.max(1, host.clientHeight);
@@ -115,6 +150,13 @@ export default function AuthScene() {
       crates.position.y = Math.sin(time * 0.00055) * 0.055;
       orbit.rotation.z += delta * 0.045;
       halo.rotation.y -= delta * 0.025;
+      floatingNodes.forEach((node) => {
+        const phase = Number(node.userData.phase);
+        node.position.y = Number(node.userData.baseY) + Math.sin(time * 0.00062 + phase) * 0.16;
+        node.rotation.x += delta * (0.12 + phase * 0.012);
+        node.rotation.y += delta * (0.18 + phase * 0.01);
+      });
+      motes.rotation.y = Math.sin(time * 0.00012) * 0.08;
       renderer.render(scene, camera);
       frame = requestAnimationFrame(tick);
     }

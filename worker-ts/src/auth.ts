@@ -172,6 +172,95 @@ auth.post("/login", async (c) => {
   }
 });
 
+const recoveryRequestSchema = z.object({ email: z.string().trim().email().max(255).transform(v => v.toLowerCase()) });
+const recoveryResetSchema = z.object({ token: z.string().min(32).max(256), password: z.string().min(12).max(128) });
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[char] ?? char));
+
+auth.post("/recovery/request", async (c) => {
+  const parsed = recoveryRequestSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ detail: "Enter a valid email address" }, 422);
+  if (!c.env.RESEND_API_KEY || !c.env.AUTH_EMAIL_FROM || !c.env.AUTH_APP_URL) {
+    return c.json({ detail: "Account recovery email is not configured yet. Please contact the workspace administrator." }, 503);
+  }
+  const sql = c.get("db");
+  try {
+    const rows = await sql`
+      SELECT u.id AS user_id, u.email,
+             COALESCE(array_agg(DISTINCT t.slug) FILTER (WHERE t.slug IS NOT NULL), ARRAY[]::text[]) AS workspaces
+      FROM users u
+      LEFT JOIN memberships m ON m.user_id = u.id AND m.is_active = TRUE
+      LEFT JOIN tenants t ON t.id = m.tenant_id AND t.is_active = TRUE
+      WHERE u.email = ${parsed.data.email} AND u.is_active = TRUE
+      GROUP BY u.id, u.email
+      LIMIT 1
+    `;
+    const user = rows[0] as { user_id:number; email:string; workspaces:string[] } | undefined;
+    if (!user) return c.json({ message: "If an account matches that email, a recovery message has been sent." }, 202);
+    const token = newRefreshToken();
+    const tokenHash = await hashRefreshToken(token);
+    await sql`DELETE FROM password_reset_tokens WHERE user_id = ${user.user_id} AND (consumed_at IS NOT NULL OR expires_at <= NOW())`;
+    await sql`INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (${user.user_id}, ${tokenHash}, NOW() + INTERVAL '30 minutes')`;
+    const resetUrl = new URL("/", c.env.AUTH_APP_URL);
+    resetUrl.searchParams.set("reset", token);
+    const workspaceList = user.workspaces.length ? user.workspaces.map(escapeHtml).join(", ") : "No active workspace";
+    const safeUrl = escapeHtml(resetUrl.toString());
+    const safeEmail = escapeHtml(user.email);
+    const html = `<div style="font-family:Arial,sans-serif;color:#182b3a;max-width:560px;margin:auto;padding:32px"><div style="font-size:22px;font-weight:800;letter-spacing:4px;color:#147d75">ISKORA</div><h1 style="font-size:26px;margin:28px 0 12px">Your account recovery</h1><p>We received a request to recover the ISKORA account for <b>${safeEmail}</b>.</p><p><b>Your workspace address(es):</b> ${workspaceList}</p><p>Use the secure link below to choose a new password. It expires in 30 minutes and can only be used once.</p><p style="margin:28px 0"><a href="${safeUrl}" style="display:inline-block;padding:14px 22px;background:#147d75;color:white;text-decoration:none;border-radius:8px;font-weight:bold">Reset password</a></p><p style="font-size:12px;color:#64748b">If you did not request this, you can ignore this email. Your password will not change.</p></div>`;
+    const sent = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${c.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: c.env.AUTH_EMAIL_FROM, to: [user.email], subject: "Recover your ISKORA account", html, text: `Recover your ISKORA account. Workspace(s): ${user.workspaces.join(", ") || "none"}. Reset your password within 30 minutes: ${resetUrl.toString()}. If you did not request this, ignore this message.` }),
+    });
+    if (!sent.ok) {
+      await sql`DELETE FROM password_reset_tokens WHERE token_hash = ${tokenHash}`;
+      console.error("Account recovery email delivery failed", sent.status);
+      return c.json({ detail: "We could not send the recovery email. Please try again later." }, 503);
+    }
+    return c.json({ message: "If an account matches that email, a recovery message has been sent." }, 202);
+  } catch (error) {
+    console.error("Account recovery request failed", error instanceof Error ? error.name : "unknown");
+    return c.json({ detail: "We could not process account recovery. Please try again later." }, 503);
+  }
+});
+
+auth.post("/recovery/reset", async (c) => {
+  const parsed = recoveryResetSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ detail: "Use a valid recovery link and a password of at least 12 characters." }, 422);
+  const tokenHash = await hashRefreshToken(parsed.data.token);
+  const passwordHash = await hashPassword(parsed.data.password);
+  const sql = c.get("db");
+  try {
+    const rows = await sql`
+      WITH token_owner AS (
+        SELECT user_id FROM password_reset_tokens
+        WHERE token_hash = ${tokenHash} AND consumed_at IS NULL AND expires_at > NOW()
+        FOR UPDATE
+      ),
+      consumed AS (
+        UPDATE password_reset_tokens SET consumed_at = NOW()
+        WHERE user_id IN (SELECT user_id FROM token_owner) AND consumed_at IS NULL
+        RETURNING user_id
+      ),
+      updated AS (
+        UPDATE users SET password_hash = ${passwordHash}
+        WHERE id IN (SELECT user_id FROM consumed) AND is_active = TRUE
+        RETURNING id
+      ),
+      revoked AS (
+        UPDATE refresh_token_sessions SET revoked_at = NOW()
+        WHERE user_id IN (SELECT id FROM updated) AND revoked_at IS NULL
+        RETURNING id
+      )
+      SELECT id FROM updated
+    `;
+    if (!rows.length) return c.json({ detail: "This recovery link is invalid, expired, or already used. Request a new one." }, 400);
+    return c.json({ message: "Password updated. Sign in again with your new password." });
+  } catch (error) {
+    console.error("Account recovery reset failed", error instanceof Error ? error.name : "unknown");
+    return c.json({ detail: "We could not update the password. Request a new recovery link." }, 503);
+  }
+});
+
 auth.post("/refresh", async (c) => {
   const parsed = tokenSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ detail: "Invalid refresh token" }, 422);
