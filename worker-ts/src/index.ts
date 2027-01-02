@@ -32,8 +32,14 @@ app.use("*", async (c, next) => {
 
 // A lazy SQL client is scoped to this request, never shared across invocations.
 app.use("*", async (c, next) => {
-  c.set("db", createRequestDatabase(c.env));
-  await next();
+  const sql = createRequestDatabase(c.env);
+  c.set("db", sql);
+  try {
+    await next();
+  } finally {
+    // Node-based integration tests need explicit socket cleanup; Workers do not.
+    if (c.env.APP_ENV === "test") await sql.close?.();
+  }
 });
 
 app.get("/", (c) => c.json({ message: "Inventory Management API v2" }));
