@@ -130,3 +130,14 @@ td{color:#536575}
  .eyebrow,.nav-caption,.breadcrumb,.metric-card>small,.row-main small,.table-sub{color:#405362}
  .button-secondary,.icon-button,.form-stack input{border-color:#aab7bf}
 }
+
+
+.order-detail .detail-customer{margin:8px 0 0;color:var(--muted);font-size:13px}
+.order-state-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:22px 0}
+.order-state-grid>div{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:15px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.order-state-grid small{color:var(--muted);font-size:11px}
+.order-state-grid strong:not(.status-pill){font-size:18px;color:var(--ink)}
+.payment-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.payment-actions a{text-decoration:none}
+.payment-notice{margin:14px 0;padding:12px 14px;border:1px solid #b9d9d4;border-radius:10px;background:#e5f2f0;color:#0e625d;font-size:13px;line-height:1.5}
+@media(max-width:600px){.order-state-grid{grid-template-columns:1fr}.payment-actions{display:grid}.payment-actions>*{width:100%}.order-detail .panel-heading{align-items:flex-start;gap:12px;flex-direction:column}}
