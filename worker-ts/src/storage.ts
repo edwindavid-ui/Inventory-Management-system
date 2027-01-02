@@ -114,15 +114,10 @@ export async function createProductImageUpload(c: Ctx) {
   const rows = await tenantRows<{ object_key: string }>(c, (sql, tenantId) => sql`
     INSERT INTO product_images (tenant_id, product_id, object_key, content_type, byte_size, status)
     VALUES (${tenantId}, ${productId}, ${objectKey}, ${parsed.data.content_type}, ${parsed.data.file_size}, 'pending')
-    ON CONFLICT (tenant_id, product_id) DO UPDATE SET
-      object_key = EXCLUDED.object_key,
-      content_type = EXCLUDED.content_type,
-      byte_size = EXCLUDED.byte_size,
-      status = 'pending',
-      created_at = now()
+    ON CONFLICT (tenant_id, product_id) DO NOTHING
     RETURNING object_key
   `);
-  if (!rows[0]) return c.json({ detail: "Unable to reserve image upload" }, 503);
+  if (!rows[0]) return c.json({ detail: "Remove the existing product image before uploading a replacement" }, 409);
   const uploadUrl = await createPresignedB2Url(c.env, "PUT", objectKey, parsed.data.content_type);
   return c.json({
     upload_url: uploadUrl,
