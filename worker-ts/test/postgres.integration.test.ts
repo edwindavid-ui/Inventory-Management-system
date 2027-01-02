@@ -26,6 +26,7 @@ const env = {
   JWT_SECRET_KEY: "integration-test-secret-that-is-long-enough",
   HYPERDRIVE: { connectionString: appUrl },
   PAYSTACK_WEBHOOK_SECRET: "integration-paystack-secret",
+  AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 } as never;
 
 let admin: Client;
@@ -422,6 +423,98 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
       quantity: 4,
       item_quantity: 1,
     }]);
+  }, 30000);
+
+
+  async function createRefreshFixture(label: string): Promise<{ userId: number; token: string; tokenHash: string }> {
+    const suffix = crypto.randomUUID().replaceAll("-", "");
+    const email = `refresh-${label}-${suffix}@example.test`;
+    const user = await admin.query(
+      "INSERT INTO users(email, password_hash, is_active) VALUES ($1, $2, TRUE) RETURNING id",
+      [email, "$argon2id$integration-test-only"],
+    );
+    const userId = Number(user.rows[0].id);
+    await admin.query(
+      "INSERT INTO memberships(user_id, tenant_id, role, is_active) VALUES ($1, $2, 'owner', TRUE)",
+      [userId, tenantId],
+    );
+    const token = "integration-refresh-token-" + crypto.randomUUID();
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+    const tokenHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+    await admin.query(
+      "INSERT INTO refresh_token_sessions(user_id, tenant_id, token_hash, expires_at) VALUES ($1, $2, $3, NOW() + INTERVAL '30 days')",
+      [userId, tenantId, tokenHash],
+    );
+    return { userId, token, tokenHash };
+  }
+
+  it("rotates refresh tokens once and revokes the replacement after confirmed reuse", async () => {
+    const fixture = await createRefreshFixture("replay");
+    const first = await app.request("/auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: fixture.token }),
+    }, env);
+    expect(first.status).toBe(200);
+    const rotated = await first.json() as { refresh_token: string };
+    expect(rotated.refresh_token).toBeTruthy();
+    expect(rotated.refresh_token).not.toBe(fixture.token);
+
+    const replay = await app.request("/auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: fixture.token }),
+    }, env);
+    expect(replay.status).toBe(401);
+    expect(await replay.json()).toMatchObject({ detail: "Refresh token reuse detected; sessions revoked" });
+
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rotated.refresh_token));
+    const rotatedHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+    const state = await admin.query(
+      "SELECT token_hash, revoked_at FROM refresh_token_sessions WHERE user_id=$1 AND tenant_id=$2 AND token_hash IN ($3, $4) ORDER BY token_hash",
+      [fixture.userId, tenantId, fixture.tokenHash, rotatedHash],
+    );
+    expect(state.rows).toHaveLength(2);
+    expect(state.rows.every(row => row.revoked_at !== null)).toBe(true);
+  }, 30000);
+
+  it("serializes simultaneous refresh attempts and invalidates the resulting session on replay detection", async () => {
+    const fixture = await createRefreshFixture("concurrent");
+    const makeRequest = () => app.request("/auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: fixture.token }),
+    }, env);
+    const responses = await Promise.all([makeRequest(), makeRequest()]);
+    expect(responses.map(response => response.status).sort()).toEqual([200, 401]);
+
+    const state = await admin.query(
+      "SELECT revoked_at, replaced_by_hash FROM refresh_token_sessions WHERE user_id=$1 AND tenant_id=$2",
+      [fixture.userId, tenantId],
+    );
+    expect(state.rows).toHaveLength(2);
+    expect(state.rows.every(row => row.revoked_at !== null)).toBe(true);
+    expect(state.rows.filter(row => row.replaced_by_hash !== null)).toHaveLength(1);
+  }, 30000);
+
+  it("does not rotate a refresh token after its business membership is deactivated", async () => {
+    const fixture = await createRefreshFixture("inactive");
+    await admin.query(
+      "UPDATE memberships SET is_active=FALSE WHERE user_id=$1 AND tenant_id=$2",
+      [fixture.userId, tenantId],
+    );
+    const response = await app.request("/auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: fixture.token }),
+    }, env);
+    expect(response.status).toBe(401);
+    const state = await admin.query(
+      "SELECT revoked_at FROM refresh_token_sessions WHERE user_id=$1 AND tenant_id=$2",
+      [fixture.userId, tenantId],
+    );
+    expect(state.rows).toHaveLength(1);
+    expect(state.rows[0].revoked_at).not.toBeNull();
   }, 30000);
 
 });
