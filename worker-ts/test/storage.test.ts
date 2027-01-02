@@ -1,0 +1,53 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  database: vi.fn(),
+  transaction: vi.fn(),
+  query: vi.fn(),
+}));
+
+vi.mock("../src/db", () => ({ database: mocks.database, createRequestDatabase: mocks.database }));
+vi.mock("../src/security", () => ({
+  loadActiveIdentity: vi.fn(async () => ({
+    userId: 7, tenantId: 42, role: "owner", email: "owner@example.com",
+  })),
+}));
+
+import app from "../src/index";
+
+const env = {
+  APP_ENV: "test",
+  JWT_SECRET_KEY: "test-secret-that-is-long-enough-for-tests",
+  HYPERDRIVE: { connectionString: "postgresql://invalid:invalid@localhost/test" },
+  API_RATE_LIMITER: { limit: async () => ({ success: true }) },
+} as never;
+
+describe("Backblaze B2 product image routes", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.query.mockImplementation(() => ({}));
+    mocks.transaction.mockResolvedValue([[], []]);
+    mocks.database.mockReturnValue(Object.assign(mocks.query, { transaction: mocks.transaction }));
+  });
+
+  it("fails closed when B2 is not configured instead of falling back to public storage", async () => {
+    const response = await app.request("/v2/products/12/image/upload-url", {
+      method: "POST",
+      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ content_type: "image/png", file_size: 1024 }),
+    }, env);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ detail: "Product image storage is not configured yet" });
+    expect(mocks.database).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid product identifiers before storage or database access", async () => {
+    const response = await app.request("/v2/products/nope/image/upload-url", {
+      method: "POST",
+      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ content_type: "image/png", file_size: 1024 }),
+    }, { ...env, B2_ENDPOINT: "https://s3.us-west-004.backblazeb2.com", B2_REGION: "us-west-004", B2_BUCKET: "iskora-product-media", B2_KEY_ID: "key-id", B2_APPLICATION_KEY: "secret" } as never);
+    expect(response.status).toBe(422);
+    expect(mocks.database).not.toHaveBeenCalled();
+  });
+});
