@@ -5,7 +5,7 @@ const authMock = vi.hoisted(() => ({
   identity: {
     userId: 1,
     tenantId: 0,
-    role: "owner" as const,
+    role: "owner" as "owner" | "admin" | "manager" | "staff",
     email: "integration-owner@example.test",
   },
 }));
