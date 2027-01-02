@@ -47,6 +47,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - name: Deploy isolated staging Worker
+        id: deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 83946311aa3e1ba65ef83603c1adafc4
@@ -57,10 +58,12 @@ jobs:
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo "::warning::CLOUDFLARE_API_TOKEN is not configured; staging deployment was not run."
+            echo "deployed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ -z "$JWT_SECRET_KEY" ]; then
             echo "::warning::STAGING_JWT_SECRET_KEY is not configured; refusing to deploy an API that cannot authenticate requests."
+            echo "deployed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           jwt_bytes=$(printf '%s' "$JWT_SECRET_KEY" | wc -c | tr -d ' ')
@@ -79,3 +82,79 @@ jobs:
             printf '%s' "$PAYSTACK_WEBHOOK_SECRET_PREVIOUS" | npx wrangler secret put PAYSTACK_WEBHOOK_SECRET_PREVIOUS --config wrangler.jsonc
           fi
           npm run deploy
+          echo "deployed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke-test staging Worker and measure endpoint latency
+        if: steps.deploy.outputs.deployed == 'true'
+        env:
+          STAGING_API_URL: https://inventory-management-api-v2-staging.princendukaihe799.workers.dev
+        run: |
+          python - <<'PY'
+          import concurrent.futures
+          import json
+          import math
+          import os
+          import statistics
+          import time
+          import urllib.request
+
+          base = os.environ["STAGING_API_URL"].rstrip("/")
+          checks = (("/health", "ok"), ("/ready", "ready"))
+
+          def call(path):
+              request = urllib.request.Request(
+                  base + path,
+                  headers={"Accept": "application/json", "User-Agent": "inventory-staging-smoke/1.0"},
+              )
+              started = time.perf_counter()
+              with urllib.request.urlopen(request, timeout=12) as response:
+                  payload = json.loads(response.read().decode("utf-8"))
+                  elapsed_ms = (time.perf_counter() - started) * 1000
+                  return response.status, payload, elapsed_ms
+
+          for path, expected in checks:
+              for attempt in range(5):
+                  try:
+                      status, payload, first_ms = call(path)
+                      if status == 200 and payload.get("status") == expected:
+                          break
+                  except Exception:
+                      if attempt == 4:
+                          raise
+                      time.sleep(2)
+              else:
+                  raise SystemExit(f"{path} did not become healthy after deployment")
+
+              samples = []
+              for _ in range(15):
+                  status, payload, elapsed_ms = call(path)
+                  if status != 200 or payload.get("status") != expected:
+                      raise SystemExit(f"{path} returned an invalid response: HTTP {status} {payload}")
+                  samples.append(elapsed_ms)
+
+              ordered = sorted(samples)
+              p50 = ordered[math.ceil(len(ordered) * 0.50) - 1]
+              p95 = ordered[math.ceil(len(ordered) * 0.95) - 1]
+              print(
+                  f"[staging-latency] {path} 15/15 passed; "
+                  f"p50={p50:.1f}ms p95={p95:.1f}ms max={max(samples):.1f}ms"
+              )
+
+              for concurrency in (2, 4):
+                  count = 12
+                  started = time.perf_counter()
+                  with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as pool:
+                      results = list(pool.map(lambda _: call(path), range(count)))
+                  elapsed = time.perf_counter() - started
+                  if any(status != 200 or payload.get("status") != expected for status, payload, _ in results):
+                      raise SystemExit(f"{path} failed under concurrency={concurrency}")
+                  concurrent_times = sorted(item[2] for item in results)
+                  concurrent_p95 = concurrent_times[math.ceil(count * 0.95) - 1]
+                  print(
+                      f"[staging-latency] {path} concurrency={concurrency}; "
+                      f"{count}/{count} passed; throughput={count / elapsed:.1f}req/s; "
+                      f"client-p95={concurrent_p95:.1f}ms"
+                  )
+
+          print("Client-observed latency includes network, TLS, Cloudflare edge, and the readiness database check.")
+          PY
