@@ -110,7 +110,7 @@ function AppShell({ identity, onLogout }: { identity: Identity; onLogout: () => 
 
 function Overview({ dashboard, products, orders, onInventory }: { dashboard: Dashboard | null; products: Product[]; orders: Order[]; onInventory: () => void }) {
   return <>
-    <div className="welcome-row"><div><span className="eyebrow">YOUR BUSINESS AT A GLANCE</span><h2>A clearer view of what’s moving.</h2><p>Here’s what’s happening across your workspace today.</p></div><button className="button button-secondary" onClick={onInventory}>View inventory <span>↗</span></button></div>
+    <div className="welcome-row"><div className="welcome-copy"><span className="eyebrow">YOUR BUSINESS AT A GLANCE</span><h2>A clearer view of what’s moving.</h2><p>Here’s what’s happening across your workspace today.</p><button className="button button-secondary welcome-action" onClick={onInventory}>View inventory <span>↗</span></button></div><div className="stockroom-scene" aria-hidden="true"><div className="scene-glow" /><div className="scene-orbit scene-orbit-one" /><div className="scene-orbit scene-orbit-two" /><div className="scene-cube scene-cube-back" /><div className="scene-cube scene-cube-front"><span /></div><div className="scene-base" /></div></div>
     <section className="metric-grid">
       <Metric label="Today's revenue" value={money(dashboard?.today.revenue ?? 0)} note="Successful payments only" icon="↗" />
       <Metric label="Products in catalogue" value={String(dashboard?.inventory.product_count ?? 0)} note="Across your inventory" icon="▦" />
