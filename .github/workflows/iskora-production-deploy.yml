@@ -45,13 +45,6 @@ jobs:
             exit 1
           fi
           npx wrangler deploy --config wrangler.production.jsonc
-      - name: Create production JWT signing secret
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: 83946311aa3e1ba65ef83603c1adafc4
-        run: |
-          set -euo pipefail
-          openssl rand -hex 48 | npx wrangler secret put JWT_SECRET_KEY --config wrangler.production.jsonc
       - name: Verify production health and database readiness
         run: |
           set -euo pipefail
@@ -65,15 +58,26 @@ jobs:
               last_error = None
               for attempt in range(8):
                   try:
-                      req = urllib.request.Request(base + path, headers={"Accept": "application/json"})
+                      req = urllib.request.Request(
+                          base + path,
+                          headers={
+                              "Accept": "application/json",
+                              "User-Agent": "ISKORA-Production-Health-Check/1.0 (+https://github.com/edwindavid-ui/Inventory-Management-system)",
+                          },
+                      )
                       with urllib.request.urlopen(req, timeout=15) as response:
-                          payload = json.loads(response.read().decode())
+                          raw = response.read().decode()
+                          payload = json.loads(raw)
                           if response.status == 200 and payload.get("status") == expected:
                               print(f"{path}: HTTP {response.status}; {payload}")
                               break
                           last_error = f"unexpected response: HTTP {response.status} {payload}"
                   except Exception as exc:
-                      last_error = str(exc)
+                      if isinstance(exc, urllib.error.HTTPError):
+                          body = exc.read().decode(errors="replace")[:1000]
+                          last_error = f"HTTP {exc.code}; headers={dict(exc.headers)}; body={body}"
+                      else:
+                          last_error = repr(exc)
                   time.sleep(5)
               else:
                   raise SystemExit(f"Production verification failed for {path}: {last_error}")
