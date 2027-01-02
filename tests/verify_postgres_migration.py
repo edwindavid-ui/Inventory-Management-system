@@ -69,6 +69,24 @@ def main() -> None:
             {"payment_id": webhook_lookup.payment_id, "tenant_id": tenant_id},
         ).scalar_one() == 1
 
+        image_rls = connection.execute(
+            text("""
+                SELECT relrowsecurity, relforcerowsecurity
+                FROM pg_class WHERE oid = 'public.product_images'::regclass
+            """)
+        ).one()
+        assert image_rls.relrowsecurity and image_rls.relforcerowsecurity, (
+            "Product image metadata must have enabled and forced row-level security"
+        )
+        image_policy = connection.execute(
+            text("""
+                SELECT COUNT(*) FROM pg_policies
+                WHERE schemaname = 'public' AND tablename = 'product_images'
+                  AND policyname = 'product_images_tenant_isolation'
+            """)
+        ).scalar_one()
+        assert image_policy == 1, "Product image tenant isolation policy is missing"
+
         for table in (
             "products", "categories", "suppliers", "customers",
             "orders", "order_items", "payment_transactions",
