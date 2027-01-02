@@ -50,6 +50,18 @@ app.use("*", async (c, next) => {
 });
 
 app.use("*", async (c, next) => {
+  await next();
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("X-Frame-Options", "DENY");
+  c.header("Referrer-Policy", "no-referrer");
+  c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  c.header("Cache-Control", "no-store");
+  if (new URL(c.req.url).protocol === "https:") {
+    c.header("Strict-Transport-Security", "max-age=31536000");
+  }
+});
+
+app.use("*", async (c, next) => {
   const method = c.req.method.toUpperCase();
   const rawLength = c.req.header("Content-Length");
   if (!["GET", "HEAD", "OPTIONS"].includes(method) && rawLength !== undefined) {
@@ -62,18 +74,6 @@ app.use("*", async (c, next) => {
     }
   }
   await next();
-});
-
-app.use("*", async (c, next) => {
-  await next();
-  c.header("X-Content-Type-Options", "nosniff");
-  c.header("X-Frame-Options", "DENY");
-  c.header("Referrer-Policy", "no-referrer");
-  c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-  c.header("Cache-Control", "no-store");
-  if (new URL(c.req.url).protocol === "https:") {
-    c.header("Strict-Transport-Security", "max-age=31536000");
-  }
 });
 
 // A lazy SQL client is scoped to this request, never shared across invocations.
