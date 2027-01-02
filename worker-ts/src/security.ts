@@ -5,9 +5,15 @@ import blake2bWASM from "argon2-wasm-edge/wasm/blake2b.wasm";
 import type { Env, Identity } from "./env";
 import { database } from "./db";
 
-// Cloudflare Workers only allow precompiled WebAssembly modules. Register the
-// package's compiled modules once so Argon2 never calls WebAssembly.compile().
-void setWASMModules({ argon2WASM, blake2bWASM });
+// The unit-test runtime is Node, where the package can compile its embedded
+// binaries. Cloudflare workerd forbids that operation, so register the
+// precompiled modules once before handling staging/production requests.
+let wasmConfigured = false;
+export function configurePasswordHashing(env: Env): void {
+  if (env.APP_ENV === "test" || wasmConfigured) return;
+  void setWASMModules({ argon2WASM, blake2bWASM });
+  wasmConfigured = true;
+}
 
 const encoder = new TextEncoder();
 const VALID_ROLES = new Set(["owner", "admin", "manager", "staff"]);
