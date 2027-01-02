@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { AppVariables, Env } from "./env";
 import { createRequestDatabase, type SqlTag } from "./db";
-import { configurePasswordHashing, loadActiveIdentity } from "./security";
+import { loadActiveIdentity } from "./security";
 import { authRoutes, logoutSession } from "./auth";
 import { memberRoutes } from "./members";
 import { z } from "zod";
@@ -12,11 +12,6 @@ import { initializePayment, verifyPayment, paystackWebhook, listPayments, getPay
 import { analyticsDashboard, salesHistory, productPerformance, businessRecommendations, customerPerformance, categoryPerformance, inventoryDepletionForecast, analyticsStockMovements, salesForecast } from "./analytics";
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
-
-app.use("*", async (c, next) => {
-  configurePasswordHashing(c.env);
-  await next();
-});
 
 function requestDatabase(env: Env): SqlTag {
   let adapter: SqlTag | undefined;
