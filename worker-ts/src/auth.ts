@@ -3,9 +3,9 @@ import { z } from "zod";
 import { argon2id } from "hash-wasm";
 import { database } from "./db";
 import { signAccessToken, verifyPassword } from "./security";
-import type { Env } from "./env";
+import type { AppVariables, Env } from "./env";
 
-const auth = new Hono<{ Bindings: Env }>();
+const auth = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
 auth.use("*", async (c, next) => {
   const limiter = c.env.AUTH_RATE_LIMITER;
@@ -58,8 +58,7 @@ export async function hashPassword(password: string): Promise<string> {
   return encoded;
 }
 
-async function issueTokens(identity: AuthIdentity, env: Env, refreshToken: string, refreshHash: string) {
-  const sql = database(env);
+async function issueTokens(identity: AuthIdentity, env: Env, sql: ReturnType<typeof database>, refreshToken: string, refreshHash: string) {
   const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
   await sql`
     INSERT INTO refresh_token_sessions (user_id, tenant_id, token_hash, expires_at)
@@ -85,7 +84,7 @@ auth.post("/register", async (c) => {
   const refreshToken = newRefreshToken();
   const refreshHash = await hashRefreshToken(refreshToken);
   const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-  const sql = database(c.env);
+  const sql = c.get("db");
   try {
     const rows = await sql`
       WITH new_tenant AS (
@@ -166,7 +165,7 @@ auth.post("/login", async (c) => {
   const refreshToken = newRefreshToken();
   const refreshHash = await hashRefreshToken(refreshToken);
   try {
-    const result = await issueTokens(identity, c.env, refreshToken, refreshHash);
+    const result = await issueTokens(identity, c.env, c.get("db"), refreshToken, refreshHash);
     return c.json({ ...result, tenant: { id: row.tenant_id, name: row.tenant_name, slug: row.slug } });
   } catch {
     return c.json({ detail: "Unable to create login session" }, 503);
@@ -243,9 +242,8 @@ auth.post("/refresh", async (c) => {
   }
 });
 
-export async function logoutSession(env: Env, userId: number, tenantId: number, token: string): Promise<void> {
+export async function logoutSession(sql: ReturnType<typeof database>, userId: number, tenantId: number, token: string): Promise<void> {
   const hash = await hashRefreshToken(token);
-  const sql = database(env);
   await sql`
     UPDATE refresh_token_sessions SET revoked_at = NOW()
     WHERE token_hash = ${hash} AND user_id = ${userId} AND tenant_id = ${tenantId}
