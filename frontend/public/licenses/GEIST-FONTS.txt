@@ -1,0 +1,8 @@
+Geist Sans, Geist Serif and Geist Mono
+Copyright (c) 2023 Vercel, in collaboration with basement.studio.
+
+The font files are served from the user's Skills repository:
+https://github.com/edwindavid-ui/Skills/tree/main/agent-skills/web-design/neoclassical-ledger-ui/demo/assets
+
+Font Software is licensed under the SIL Open Font License, Version 1.1.
+License text: https://github.com/edwindavid-ui/Skills/blob/main/agent-skills/web-design/neoclassical-ledger-ui/demo/assets/Font-LICENSE.txt
