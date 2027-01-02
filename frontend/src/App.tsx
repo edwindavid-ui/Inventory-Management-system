@@ -8,11 +8,13 @@ type AuthMode = "login" | "register";
 
 const money = (value: number | string) => new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(Number(value || 0));
 const initials = (email: string) => email.split("@")[0].slice(0, 2).toUpperCase();
+const slugFromBusinessName = (name: string) => name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 180).replace(/-+$/g, "");
 
 function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void }) {
   const [mode, setMode] = useState<AuthMode>("login");
   const [businessName, setBusinessName] = useState("");
   const [businessSlug, setBusinessSlug] = useState("");
+  const [slugEdited, setSlugEdited] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -46,8 +48,8 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void }) {
         <div className="mobile-brand brand"><span className="brand-mark">I</span><span>ISKORA</span></div>
         <div className="auth-heading"><span className="eyebrow">{mode === "login" ? "WELCOME BACK" : "GET STARTED"}</span><h2>{mode === "login" ? "Sign in to your workspace" : "Create your workspace"}</h2><p>{mode === "login" ? "Enter your business details to continue." : "Set up your business and owner account."}</p></div>
         <form onSubmit={submit} className="form-stack">
-          {mode === "register" && <label>Business name<input required minLength={2} maxLength={160} value={businessName} onChange={e => setBusinessName(e.target.value)} placeholder="e.g. Acme Stores" /></label>}
-          <label>Business workspace slug<input required minLength={3} maxLength={180} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" value={businessSlug} onChange={e => setBusinessSlug(e.target.value.toLowerCase())} placeholder="e.g. acme-stores" autoCapitalize="none" /></label>
+          {mode === "register" && <label>Business name<input required minLength={2} maxLength={160} value={businessName} onChange={e => { const value = e.target.value; setBusinessName(value); if (!slugEdited) setBusinessSlug(slugFromBusinessName(value)); }} placeholder="e.g. Acme Stores" autoComplete="organization" /></label>}
+          <label>{mode === "register" ? "Choose your workspace address" : "Workspace address"}<input required minLength={3} maxLength={180} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" value={businessSlug} onChange={e => { setBusinessSlug(e.target.value.toLowerCase()); setSlugEdited(true); }} placeholder={mode === "register" ? "acme-stores" : "your-workspace"} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="workspace-address-hint" /><small className="field-hint" id="workspace-address-hint">{mode === "register" ? "We’ll suggest an address from your business name. You can edit it before creating your workspace." : "Enter the same workspace address you chose when you registered."}</small></label>
           <label>Email address<input required type="email" maxLength={255} value={email} onChange={e => setEmail(e.target.value)} placeholder="you@business.com" autoComplete="email" /></label>
           <label>Password<input required type="password" minLength={mode === "register" ? 12 : 1} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === "register" ? "At least 12 characters" : "Your password"} autoComplete={mode === "register" ? "new-password" : "current-password"} /></label>
           {error && <div className="form-error" role="alert">{error}</div>}
