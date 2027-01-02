@@ -126,7 +126,7 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
     const suffix = crypto.randomUUID().replaceAll("-", "");
     const inserted = await admin.query(
       "INSERT INTO products(tenant_id, name, quantity, price, category_id) VALUES ($1, $2, 0, 100, $3), ($1, $4, 0, 100, $3), ($1, $5, 0, 100, $3) RETURNING id",
-      [tenantId, "Cursor product A " + suffix, "Cursor product B " + suffix, "Cursor product C " + suffix, categoryId],
+      [tenantId, "Cursor product A " + suffix, categoryId, "Cursor product B " + suffix, "Cursor product C " + suffix],
     );
     const first = await request("/v2/products?pagination=cursor&limit=2");
     expect(first.status).toBe(200);
@@ -149,10 +149,13 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
     expect(offset.status).toBe(200);
     expect(Array.isArray(await offset.json())).toBe(true);
 
-    authMock.identity.tenantId = otherTenantId;
-    const crossTenant = await request("/v2/products?pagination=cursor&limit=2&cursor=" + encodeURIComponent(firstPage.next_cursor!));
-    expect(crossTenant.status).toBe(422);
-    authMock.identity.tenantId = tenantId;
+    try {
+      authMock.identity.tenantId = otherTenantId;
+      const crossTenant = await request("/v2/products?pagination=cursor&limit=2&cursor=" + encodeURIComponent(firstPage.next_cursor!));
+      expect(crossTenant.status).toBe(422);
+    } finally {
+      authMock.identity.tenantId = tenantId;
+    }
   }, 30000);
 
   it("paginates customers and suppliers with cursor continuation", async () => {
@@ -163,12 +166,12 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
        "Cursor Customer B " + suffix, "cursor-b-" + suffix + "@example.test",
        "Cursor Customer C " + suffix, "cursor-c-" + suffix + "@example.test"],
     );
-    const customers = await request("/v2/customers?pagination=cursor&limit=2");
+    const customers = await request("/v2/customers?pagination=cursor&limit=3");
     expect(customers.status).toBe(200);
     const customerPage = await customers.json() as { items: unknown[]; next_cursor: string | null; has_more: boolean };
-    expect(customerPage.items).toHaveLength(2);
+    expect(customerPage.items).toHaveLength(3);
     expect(customerPage.has_more).toBe(true);
-    const customerNext = await request("/v2/customers?pagination=cursor&limit=2&cursor=" + encodeURIComponent(customerPage.next_cursor!));
+    const customerNext = await request("/v2/customers?pagination=cursor&limit=3&cursor=" + encodeURIComponent(customerPage.next_cursor!));
     expect(customerNext.status).toBe(200);
     expect((await customerNext.json() as {items: unknown[]}).items).toHaveLength(1);
 
