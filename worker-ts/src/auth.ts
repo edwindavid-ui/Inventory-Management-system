@@ -238,7 +238,7 @@ auth.post("/refresh", async (c) => {
   } catch (error) {
     const code = typeof error === "object" && error !== null && "code" in error
       ? String((error as { code?: unknown }).code) : "unknown";
-    console.error("Refresh failed", error instanceof Error ? error.name : "unknown", code);
+    console.error("Refresh failed", error instanceof Error ? error.name : "unknown", code, error instanceof Error ? error.message.slice(0, 240) : "non-error throw");
     return c.json({ detail: "Unable to refresh session" }, 503);
   }
 });
