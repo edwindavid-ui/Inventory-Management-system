@@ -274,6 +274,14 @@ integrationDescribe("TypeScript routes against real PostgreSQL", () => {
       "INSERT INTO products(tenant_id, name, quantity, price, category_id) VALUES ($1,$2,0,100,$3) RETURNING id",
       [tenantId, "Unused deletable product " + suffix, categoryId],
     );
+    authMock.identity.role = "staff";
+    let staffDelete: Response;
+    try {
+      staffDelete = await request("/v2/products/" + Number(unusedProduct.rows[0].id), { method: "DELETE" });
+    } finally {
+      authMock.identity.role = "owner";
+    }
+    expect(staffDelete!.status).toBe(403);
     const deleteUnusedProduct = await request("/v2/products/" + Number(unusedProduct.rows[0].id), { method: "DELETE" });
     expect(deleteUnusedProduct.status).toBe(200);
 
